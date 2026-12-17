@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Groot Downloader GUI — cross-platform (Windows & Linux) system tray media & music downloader."""
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
@@ -56,6 +57,7 @@ from PyQt6.QtWidgets import (
 
 PROGRESS_RE = re.compile(r"\[download\]\s+(\d+(?:\.\d+)?)%")
 DEST_RE = re.compile(r"\[(?:download|ExtractAudio|Merger)\]\s+(?:Destination:|Merging formats into)\s+(.+)$")
+URL_CHECK_RE = re.compile(r"^https?://", re.IGNORECASE)
 
 CONFIG_DIR = Path.home() / ".config" / "groot-downloader"
 CONFIG_FILE = CONFIG_DIR / "settings.json"
@@ -92,7 +94,7 @@ ACCENT_THEMES = {
 }
 
 VIDEO_QUALITIES = [
-    ("Лучшее качество", "best", "Best"),
+    ("Лучшее качество", "best", "Best MP4"),
     ("4K Ultra HD", "2160", "2160p"),
     ("2K Quad HD", "1440", "1440p"),
     ("Full HD", "1080", "1080p"),
@@ -102,10 +104,9 @@ VIDEO_QUALITIES = [
 ]
 
 AUDIO_QUALITIES = [
-    ("MP3 высокого качества", "mp3", "320k"),
-    ("FLAC без потерь", "flac", "Lossless"),
-    ("Поиск на YouTube", "yt_music", "MP3"),
-    ("Поиск на SoundCloud", "sc_music", "MP3"),
+    ("MP3 высокого качества", "mp3", "MP3 320k"),
+    ("FLAC без потерь", "flac", "FLAC"),
+    ("Оригинал потока", "opus", "Opus/M4A"),
 ]
 
 # Unified 1.75px stroke monochrome SVG icon set
@@ -114,6 +115,11 @@ ICONS_SVG = {
         '<svg viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="1.75" '
         'stroke-linecap="round" stroke-linejoin="round">'
         '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>'
+    ),
+    "search": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="1.75" '
+        'stroke-linecap="round" stroke-linejoin="round">'
+        '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>'
     ),
     "video": (
         '<svg viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="1.75" '
@@ -198,6 +204,18 @@ def make_tray_icon(accent_hex: str = "#5E6AD2", ink_hex: str = "#FFFFFF") -> QIc
     return QIcon(pm)
 
 
+def fmt_duration(sec) -> str:
+    try:
+        total = int(float(sec or 0))
+    except Exception:
+        return ""
+    if total <= 0:
+        return ""
+    h, rem = divmod(total, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
+
+
 def load_settings() -> dict:
     defaults = {
         "onboarded": False,
@@ -244,9 +262,6 @@ class AnimatedSwitch(QWidget):
         self._anim.setDuration(160)
         self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._anim.valueChanged.connect(self._on_val)
-
-    def is_checked(self) -> bool:
-        return self._checked
 
     def set_accent(self, accent: str) -> None:
         self._accent = accent
@@ -400,7 +415,7 @@ class RoundedSelectPopup(QWidget):
         current_idx: int,
         accent: str,
         anchor_global: QPoint,
-        min_width: int = 232,
+        min_width: int = 236,
         parent=None,
     ):
         super().__init__(parent)
@@ -417,13 +432,13 @@ class RoundedSelectPopup(QWidget):
 
         card = QFrame()
         card.setObjectName("roundedMenuCard")
-        card.setStyleSheet(f"""
-            QFrame#roundedMenuCard {{
+        card.setStyleSheet("""
+            QFrame#roundedMenuCard {
                 background-color: #1B1D22;
                 border: 1px solid #2C303A;
                 border-radius: 12px;
-            }}
-            QPushButton#menuRow {{
+            }
+            QPushButton#menuRow {
                 background-color: transparent;
                 border: none;
                 border-radius: 8px;
@@ -432,15 +447,10 @@ class RoundedSelectPopup(QWidget):
                 color: #C4C9D4;
                 font-size: 12px;
                 font-weight: 500;
-            }}
-            QPushButton#menuRow:hover {{
-                background-color: #252830;
-                color: #F2F3F5;
-            }}
-            QPushButton#menuRow:pressed {{
-                background-color: #2E323C;
-            }}
-            QPushButton#menuRowActive {{
+            }
+            QPushButton#menuRow:hover { background-color: #252830; color: #F2F3F5; }
+            QPushButton#menuRow:pressed { background-color: #2E323C; }
+            QPushButton#menuRowActive {
                 background-color: #252830;
                 border: none;
                 border-radius: 8px;
@@ -449,7 +459,7 @@ class RoundedSelectPopup(QWidget):
                 color: #F2F3F5;
                 font-size: 12px;
                 font-weight: 600;
-            }}
+            }
         """)
         card_layout = QVBoxLayout(card)
         card_layout.setContentsMargins(6, 6, 6, 6)
@@ -494,7 +504,6 @@ class RoundedSelectPopup(QWidget):
         self.setMinimumWidth(min_width)
         self.adjustSize()
 
-        # Keep inside screen bounds
         end_pos = QPoint(anchor_global.x(), anchor_global.y() + 6)
         start_pos = QPoint(end_pos.x(), end_pos.y() - 6)
         self.move(start_pos)
@@ -558,7 +567,7 @@ class RoundedSelect(QPushButton):
     def current_tag(self) -> str:
         if 0 <= self._index < len(self._items):
             return self._items[self._index][2]
-        return "MP4"
+        return "Best MP4"
 
     def _sync_label(self) -> None:
         if 0 <= self._index < len(self._items):
@@ -576,7 +585,7 @@ class RoundedSelect(QPushButton):
             self._index,
             self._accent,
             anchor,
-            min_width=max(236, self.width()),
+            min_width=max(244, self.width()),
         )
         self._popup.selected.connect(self._on_selected)
 
@@ -638,6 +647,112 @@ class AnimatedProgressBar(QProgressBar):
         p.end()
 
 
+def _run_ytdlp_search(prefix: str, source_name: str, limit: int = 6) -> list[dict]:
+    startupinfo = None
+    if sys.platform == "win32":
+        startupinfo = subprocess.STARTUPINFO()
+        startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+
+    if prefix.startswith("http"):
+        cmd = ["yt-dlp", "--flat-playlist", "--playlist-items", f"1:{limit}", "--dump-json", prefix]
+    else:
+        cmd = ["yt-dlp", "--flat-playlist", "--dump-json", prefix]
+
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=20,
+            startupinfo=startupinfo,
+        )
+    except Exception:
+        return []
+
+    if proc.returncode != 0 or not proc.stdout:
+        return []
+
+    results: list[dict] = []
+    for raw_line in proc.stdout.splitlines():
+        raw_line = raw_line.strip()
+        if not raw_line:
+            continue
+        try:
+            info = json.loads(raw_line)
+        except Exception:
+            continue
+        if info.get("ie_key") == "YoutubeTab":
+            continue
+        t_url = info.get("webpage_url") or info.get("url")
+        if not t_url and info.get("id"):
+            t_url = f"https://www.youtube.com/watch?v={info['id']}"
+        if not t_url or not str(t_url).startswith("http"):
+            continue
+        title = (info.get("title") or "").strip()
+        if not title:
+            continue
+        uploader = (info.get("uploader") or info.get("channel") or info.get("artist") or "").strip()
+        dur = fmt_duration(info.get("duration"))
+        results.append(
+            {
+                "title": title,
+                "uploader": uploader or source_name,
+                "duration": dur,
+                "url": t_url,
+                "source": source_name,
+            }
+        )
+    return results
+
+
+class SearchWorker(QThread):
+    """Searches YouTube, YouTube Music, and SoundCloud concurrently."""
+
+    results_ready = pyqtSignal(str, list)
+    log_signal = pyqtSignal(str)
+
+    def __init__(self, query: str):
+        super().__init__()
+        self.query = query.strip()
+
+    def run(self) -> None:
+        self.log_signal.emit(f"> Поиск по платформам: {self.query}")
+        tasks = [
+            (f"ytsearch6:{self.query}", "YouTube", 6),
+            (f"https://music.youtube.com/search?q={self.query}", "YT Music", 6),
+            (f"scsearch6:{self.query}", "SoundCloud", 6),
+        ]
+        all_items: list[dict] = []
+        seen_urls: set[str] = set()
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            futs = [pool.submit(_run_ytdlp_search, p, s, lim) for p, s, lim in tasks]
+            batches = []
+            for fut in futs:
+                try:
+                    batches.append(fut.result())
+                except Exception:
+                    batches.append([])
+
+        # Interleave results across platforms (YT, YT Music, SoundCloud)
+        max_len = max((len(b) for b in batches), default=0)
+        for i in range(max_len):
+            for batch in batches:
+                if i < len(batch):
+                    item = batch[i]
+                    u = item["url"]
+                    # Normalize music.youtube vs youtube watch url deduplication
+                    norm_u = u.replace("music.youtube.com/watch?v=", "youtube.com/watch?v=")
+                    if norm_u not in seen_urls:
+                        seen_urls.add(norm_u)
+                        all_items.append(item)
+
+        self.log_signal.emit(f"> Найдено результатов: {len(all_items)}")
+        self.results_ready.emit(self.query, all_items)
+
+
 class DownloadWorker(QThread):
     log_signal = pyqtSignal(str)
     title_signal = pyqtSignal(str)
@@ -657,20 +772,17 @@ class DownloadWorker(QThread):
 
         cmd = ["yt-dlp", "--newline", "--no-playlist", "-o", out_tmpl]
         target = self.target
+        if not URL_CHECK_RE.match(target):
+            target = f"ytsearch1:{target}"
+
         meta_flags = ["--embed-thumbnail", "--add-metadata"] if self.embed_meta else []
 
         if self.mode == "mp3":
             cmd += ["-x", "--audio-format", "mp3", "--audio-quality", "0", *meta_flags]
         elif self.mode == "flac":
             cmd += ["-x", "--audio-format", "flac", "--audio-quality", "0", *meta_flags]
-        elif self.mode == "yt_music":
-            cmd += ["-x", "--audio-format", "mp3", "--audio-quality", "0", *meta_flags]
-            if not target.startswith("http"):
-                target = f"ytsearch1:{target}"
-        elif self.mode == "sc_music":
-            cmd += ["-x", "--audio-format", "mp3", "--audio-quality", "0", *meta_flags]
-            if not target.startswith("http"):
-                target = f"scsearch1:{target}"
+        elif self.mode == "opus":
+            cmd += ["-f", "ba/b", *meta_flags]
         elif self.mode in ("2160", "1440", "1080", "720", "480", "360"):
             cmd += [
                 "-f",
@@ -730,8 +842,86 @@ class DownloadWorker(QThread):
             self.done_signal.emit(False, f"Ошибка: {e}")
 
 
+class SearchResultCard(QFrame):
+    """Search result item with title/author/duration on left and Source + Quality + Download CTA on right."""
+
+    download_requested = pyqtSignal(dict)
+
+    def __init__(self, item: dict, quality_label: str, accent: str = "#5E6AD2", ink: str = "#FFFFFF"):
+        super().__init__()
+        self.item = item
+        self._accent = accent
+        self._ink = ink
+        self.setObjectName("taskCard")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(14, 10, 14, 10)
+        layout.setSpacing(12)
+
+        # Left column: Title + Uploader & Duration
+        left = QVBoxLayout()
+        left.setSpacing(3)
+
+        title_lbl = QLabel(item["title"])
+        title_lbl.setStyleSheet("font-size: 13px; font-weight: 600; color: #F2F3F5;")
+        title_lbl.setMaximumWidth(360)
+        left.addWidget(title_lbl)
+
+        sub_row = QHBoxLayout()
+        sub_row.setSpacing(8)
+        up_lbl = QLabel(item["uploader"])
+        up_lbl.setStyleSheet("font-size: 12px; color: #8F95A3;")
+        sub_row.addWidget(up_lbl)
+        if item.get("duration"):
+            dur_lbl = QLabel(item["duration"])
+            dur_lbl.setStyleSheet(
+                "font-size: 11px; color: #8F95A3; background-color: #131417; "
+                "border-radius: 4px; padding: 1px 6px;"
+            )
+            sub_row.addWidget(dur_lbl)
+        sub_row.addStretch(1)
+        left.addLayout(sub_row)
+        layout.addLayout(left, 1)
+
+        # Right side: Source pill + Quality pill + Download CTA
+        self.src_lbl = QLabel(item["source"])
+        self.src_lbl.setObjectName("sourceBadge")
+        self.src_lbl.setFixedHeight(24)
+        self.src_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.src_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        self.qual_lbl = QLabel(quality_label)
+        self.qual_lbl.setObjectName("formatBadge")
+        self.qual_lbl.setFixedHeight(24)
+        self.qual_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.qual_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        self.dl_row_btn = QPushButton("Скачать")
+        self.dl_row_btn.setObjectName("rowActionBtn")
+        self.dl_row_btn.setFixedHeight(30)
+        self.dl_row_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.dl_row_btn.setIcon(render_svg_icon("download", "#F2F3F5", 13))
+        self.dl_row_btn.setIconSize(QSize(13, 13))
+        self.dl_row_btn.clicked.connect(self._on_click)
+        layout.addWidget(self.dl_row_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+
+    def set_quality_label(self, quality_label: str) -> None:
+        self.qual_lbl.setText(quality_label)
+
+    def set_accent(self, accent: str, ink: str) -> None:
+        self._accent = accent
+        self._ink = ink
+        self.dl_row_btn.setIcon(render_svg_icon("download", "#F2F3F5", 13))
+
+    def _on_click(self) -> None:
+        self.dl_row_btn.setText("В очереди")
+        self.dl_row_btn.setEnabled(False)
+        self.download_requested.emit(self.item)
+
+
 class DownloadTaskCard(QFrame):
-    def __init__(self, target: str, badge: str, out_dir: str, accent: str = "#5E6AD2"):
+    def __init__(self, target: str, badge: str, source: str, out_dir: str, accent: str = "#5E6AD2"):
         super().__init__()
         self.out_dir = out_dir
         self._accent = accent
@@ -746,6 +936,10 @@ class DownloadTaskCard(QFrame):
 
         top = QHBoxLayout()
         top.setSpacing(8)
+
+        self.src_lbl = QLabel(source)
+        self.src_lbl.setObjectName("sourceBadge")
+        top.addWidget(self.src_lbl)
 
         self.badge_lbl = QLabel(badge)
         self.badge_lbl.setObjectName("formatBadge")
@@ -815,14 +1009,19 @@ class GrootDownloaderWindow(QMainWindow):
         super().__init__()
         self.settings = load_settings()
         self.setWindowTitle("Groot Downloader")
-        self.resize(760, 540)
-        self.setMinimumSize(640, 460)
+        self.resize(780, 560)
+        self.setMinimumSize(660, 480)
         self.setAcceptDrops(True)
 
         self.out_dir = self.settings["out_dir"]
         self.queue: deque[tuple[str, str, DownloadTaskCard]] = deque()
         self.worker: DownloadWorker | None = None
+        self.search_worker: SearchWorker | None = None
         self.cards: list[DownloadTaskCard] = []
+        self.search_cards: list[SearchResultCard] = []
+        self.all_search_items: list[dict] = []
+        self.source_filter: str = "Все"
+        self.filter_btns: dict[str, QPushButton] = {}
         self.theme_swatches: dict[str, QPushButton] = {}
 
         self._init_ui()
@@ -830,7 +1029,6 @@ class GrootDownloaderWindow(QMainWindow):
         self._apply_theme(self.settings["theme"], save=False)
         self._bind_shortcuts()
 
-        # Show Welcome & Customization view on first launch, or workspace directly otherwise
         start_page = 0 if not self.settings.get("onboarded") else 1
         self.root_stack.setCurrentIndex(start_page)
 
@@ -872,7 +1070,6 @@ class GrootDownloaderWindow(QMainWindow):
         hero.addLayout(hero_txt, 1)
         wl.addLayout(hero)
 
-        # Customization surface card
         pref_card = QFrame()
         pref_card.setObjectName("surfaceCard")
         pref_card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -880,7 +1077,6 @@ class GrootDownloaderWindow(QMainWindow):
         pl.setContentsMargins(16, 16, 16, 16)
         pl.setSpacing(14)
 
-        # Row 1: Accent color picker
         row_acc = QHBoxLayout()
         row_acc.setSpacing(12)
         acc_lbl = QVBoxLayout()
@@ -905,11 +1101,8 @@ class GrootDownloaderWindow(QMainWindow):
             swatch_row.addWidget(sw)
         row_acc.addLayout(swatch_row)
         pl.addLayout(row_acc)
-
-        # Divider
         pl.addWidget(self._make_divider())
 
-        # Row 2: Default quality
         row_q = QHBoxLayout()
         row_q.setSpacing(12)
         q_lbl = QVBoxLayout()
@@ -927,10 +1120,8 @@ class GrootDownloaderWindow(QMainWindow):
         self.welcome_quality_sel.changed.connect(self._on_default_quality_changed)
         row_q.addWidget(self.welcome_quality_sel)
         pl.addLayout(row_q)
-
         pl.addWidget(self._make_divider())
 
-        # Row 3: Save folder
         row_dir = QHBoxLayout()
         row_dir.setSpacing(12)
         d_lbl = QVBoxLayout()
@@ -951,10 +1142,8 @@ class GrootDownloaderWindow(QMainWindow):
         w_dir_btn.clicked.connect(self.choose_dir)
         row_dir.addWidget(w_dir_btn)
         pl.addLayout(row_dir)
-
         pl.addWidget(self._make_divider())
 
-        # Row 4: Switches (Tray + Metadata)
         row_tr = QHBoxLayout()
         tr_t = QLabel("Сворачивать в системный трей при закрытии")
         tr_t.setStyleSheet("font-size: 13px; font-weight: 500; color: #F2F3F5;")
@@ -990,7 +1179,7 @@ class GrootDownloaderWindow(QMainWindow):
         self.root_stack.addWidget(welcome_page)
 
         # ==========================================================
-        # PAGE 1: MAIN DOWNLOADER WORKSPACE
+        # PAGE 1: MAIN DOWNLOADER & SEARCH WORKSPACE
         # ==========================================================
         main_page = QWidget()
         root = QVBoxLayout(main_page)
@@ -1010,8 +1199,9 @@ class GrootDownloaderWindow(QMainWindow):
         self.url_input = QLineEdit()
         self.url_input.setObjectName("urlInput")
         self.url_input.setFixedHeight(40)
-        self.url_input.setPlaceholderText("Вставьте ссылку (YouTube, TikTok, Instagram) или название трека")
-        self.url_input.returnPressed.connect(self.enqueue_download)
+        self.url_input.setPlaceholderText("Вставьте ссылку (YouTube, TikTok...) или введите название для поиска")
+        self.url_input.textChanged.connect(self._update_primary_cta)
+        self.url_input.returnPressed.connect(self.handle_submit)
         row1.addWidget(self.url_input, 1)
 
         self.paste_btn = QPushButton()
@@ -1028,7 +1218,7 @@ class GrootDownloaderWindow(QMainWindow):
         self.dl_btn.setFixedHeight(40)
         self.dl_btn.setIcon(render_svg_icon("download", "#FFFFFF", 15))
         self.dl_btn.setIconSize(QSize(15, 15))
-        self.dl_btn.clicked.connect(self.enqueue_download)
+        self.dl_btn.clicked.connect(self.handle_submit)
         row1.addWidget(self.dl_btn)
         card_layout.addLayout(row1)
 
@@ -1040,6 +1230,7 @@ class GrootDownloaderWindow(QMainWindow):
         row2.addWidget(self.seg_toggle)
 
         self.mode_select = RoundedSelect()
+        self.mode_select.changed.connect(lambda _q: self._sync_search_quality_badges())
         row2.addWidget(self.mode_select)
 
         row2.addStretch(1)
@@ -1057,9 +1248,54 @@ class GrootDownloaderWindow(QMainWindow):
         root.addWidget(card)
         self._refresh_modes()
 
-        # Center: Empty State / Queue
+        # View Switcher Bar (hidden until search or queue has items)
+        self.view_bar = QHBoxLayout()
+        self.view_bar.setSpacing(8)
+
+        self.tab_search_btn = QPushButton("Результаты поиска")
+        self.tab_search_btn.setObjectName("tabPill")
+        self.tab_search_btn.setCheckable(True)
+        self.tab_search_btn.setVisible(False)
+        self.tab_search_btn.clicked.connect(lambda: self._switch_center_tab(1))
+        self.view_bar.addWidget(self.tab_search_btn)
+
+        self.tab_queue_btn = QPushButton("Очередь загрузок")
+        self.tab_queue_btn.setObjectName("tabPill")
+        self.tab_queue_btn.setCheckable(True)
+        self.tab_queue_btn.setVisible(False)
+        self.tab_queue_btn.clicked.connect(lambda: self._switch_center_tab(2))
+        self.view_bar.addWidget(self.tab_queue_btn)
+
+        self.view_bar.addStretch(1)
+
+        # Source filter pills (only visible when viewing Search Results)
+        self.filter_wrap = QWidget()
+        fw_l = QHBoxLayout(self.filter_wrap)
+        fw_l.setContentsMargins(0, 0, 0, 0)
+        fw_l.setSpacing(4)
+        for src_key in ("Все", "YouTube", "YT Music", "SoundCloud"):
+            fb = QPushButton(src_key)
+            fb.setObjectName("filterPill")
+            fb.setCheckable(True)
+            fb.setChecked(src_key == "Все")
+            fb.clicked.connect(lambda _=False, s=src_key: self._set_source_filter(s))
+            self.filter_btns[src_key] = fb
+            fw_l.addWidget(fb)
+        self.filter_wrap.setVisible(False)
+        self.view_bar.addWidget(self.filter_wrap)
+
+        self.clear_btn = QPushButton("Очистить завершённые")
+        self.clear_btn.setObjectName("ghostBtn")
+        self.clear_btn.setVisible(False)
+        self.clear_btn.clicked.connect(self._clear_completed)
+        self.view_bar.addWidget(self.clear_btn)
+
+        root.addLayout(self.view_bar)
+
+        # Center Stack: 0=Empty, 1=Search Results, 2=Queue
         self.center_stack = QStackedWidget()
 
+        # Page 0: Empty State
         empty_w = QWidget()
         empty_l = QVBoxLayout(empty_w)
         empty_l.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -1072,49 +1308,49 @@ class GrootDownloaderWindow(QMainWindow):
         badge_icon.setPixmap(render_svg_icon("download", "#8F95A3", 22).pixmap(QSize(22, 22)))
         empty_l.addWidget(badge_icon, 0, Qt.AlignmentFlag.AlignCenter)
 
-        empty_title = QLabel("Готов к загрузке")
+        empty_title = QLabel("Готов к работе")
         empty_title.setStyleSheet("font-size: 16px; font-weight: 600; color: #F2F3F5;")
         empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         empty_l.addWidget(empty_title)
 
-        empty_sub = QLabel("Вставьте ссылку или перетащите её в окно, чтобы начать")
+        empty_sub = QLabel("Вставьте ссылку для скачивания или введите название, чтобы найти на YouTube и SoundCloud")
         empty_sub.setStyleSheet("font-size: 13px; color: #8F95A3;")
         empty_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         empty_l.addWidget(empty_sub)
         self.center_stack.addWidget(empty_w)
 
-        queue_page = QWidget()
-        qp_layout = QVBoxLayout(queue_page)
-        qp_layout.setContentsMargins(0, 0, 0, 0)
-        qp_layout.setSpacing(8)
+        # Page 1: Search Results List
+        search_scroll = QScrollArea()
+        search_scroll.setWidgetResizable(True)
+        search_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        search_scroll.viewport().setObjectName("queueViewport")
+        self.search_container = QWidget()
+        self.search_container.setObjectName("queueContainer")
+        self.search_layout = QVBoxLayout(self.search_container)
+        self.search_layout.setContentsMargins(0, 0, 0, 0)
+        self.search_layout.setSpacing(8)
+        self.search_status_lbl = QLabel("")
+        self.search_status_lbl.setStyleSheet("font-size: 13px; color: #8F95A3; padding: 24px;")
+        self.search_status_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.search_layout.addWidget(self.search_status_lbl)
+        self.search_layout.addStretch(1)
+        search_scroll.setWidget(self.search_container)
+        self.center_stack.addWidget(search_scroll)
 
-        q_header = QHBoxLayout()
-        q_lbl = QLabel("Очередь загрузок")
-        q_lbl.setStyleSheet("font-size: 12px; font-weight: 600; color: #8F95A3;")
-        q_header.addWidget(q_lbl)
-        q_header.addStretch(1)
-
-        self.clear_btn = QPushButton("Очистить завершённые")
-        self.clear_btn.setObjectName("ghostBtn")
-        self.clear_btn.setVisible(False)
-        self.clear_btn.clicked.connect(self._clear_completed)
-        q_header.addWidget(self.clear_btn)
-        qp_layout.addLayout(q_header)
-
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.viewport().setObjectName("queueViewport")
+        # Page 2: Download Queue
+        queue_scroll = QScrollArea()
+        queue_scroll.setWidgetResizable(True)
+        queue_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        queue_scroll.viewport().setObjectName("queueViewport")
         self.queue_container = QWidget()
         self.queue_container.setObjectName("queueContainer")
         self.queue_layout = QVBoxLayout(self.queue_container)
         self.queue_layout.setContentsMargins(0, 0, 0, 0)
         self.queue_layout.setSpacing(8)
         self.queue_layout.addStretch(1)
-        scroll.setWidget(self.queue_container)
-        qp_layout.addWidget(scroll, 1)
+        queue_scroll.setWidget(self.queue_container)
+        self.center_stack.addWidget(queue_scroll)
 
-        self.center_stack.addWidget(queue_page)
         root.addWidget(self.center_stack, 1)
 
         # Collapsible Log Drawer
@@ -1193,11 +1429,19 @@ class GrootDownloaderWindow(QMainWindow):
             }}
             QLabel#formatBadge {{
                 background-color: #252830;
-                color: #C4C9D4;
-                border-radius: 4px;
-                padding: 2px 6px;
+                color: #F2F3F5;
+                border-radius: 5px;
+                padding: 3px 8px;
                 font-size: 11px;
                 font-weight: 600;
+            }}
+            QLabel#sourceBadge {{
+                background-color: #131417;
+                color: #8F95A3;
+                border-radius: 5px;
+                padding: 3px 8px;
+                font-size: 11px;
+                font-weight: 500;
             }}
             QLineEdit#urlInput {{
                 background-color: #131417;
@@ -1237,6 +1481,21 @@ class GrootDownloaderWindow(QMainWindow):
                 background-color: #252830;
                 color: #5A606E;
             }}
+            QPushButton#rowActionBtn {{
+                background-color: #252830;
+                border: none;
+                border-radius: 7px;
+                padding: 0px 12px;
+                color: #F2F3F5;
+                font-weight: 600;
+                font-size: 12px;
+            }}
+            QPushButton#rowActionBtn:hover {{ background-color: {accent}; color: {ink}; }}
+            QPushButton#rowActionBtn:pressed {{ background-color: {pressed}; color: {ink}; }}
+            QPushButton#rowActionBtn:disabled {{
+                background-color: #131417;
+                color: #5A606E;
+            }}
             QPushButton#pillBtn {{
                 background-color: #252830;
                 border: none;
@@ -1248,6 +1507,28 @@ class GrootDownloaderWindow(QMainWindow):
             }}
             QPushButton#pillBtn:hover {{ background-color: #2E323C; color: #F2F3F5; }}
             QPushButton#pillBtn:pressed {{ background-color: #131417; }}
+            QPushButton#tabPill {{
+                background-color: transparent;
+                border: none;
+                border-radius: 8px;
+                padding: 5px 12px;
+                color: #8F95A3;
+                font-size: 12px;
+                font-weight: 600;
+            }}
+            QPushButton#tabPill:hover {{ background-color: #1B1D22; color: #F2F3F5; }}
+            QPushButton#tabPill:checked {{ background-color: #252830; color: #F2F3F5; }}
+            QPushButton#filterPill {{
+                background-color: transparent;
+                border: none;
+                border-radius: 6px;
+                padding: 4px 10px;
+                color: #8F95A3;
+                font-size: 11px;
+                font-weight: 500;
+            }}
+            QPushButton#filterPill:hover {{ background-color: #1B1D22; color: #F2F3F5; }}
+            QPushButton#filterPill:checked {{ background-color: #252830; color: {accent}; font-weight: 600; }}
             QPushButton#ghostBtn {{
                 background-color: transparent;
                 border: none;
@@ -1306,8 +1587,8 @@ class GrootDownloaderWindow(QMainWindow):
 
         self.hero_badge.setStyleSheet(f"background-color: {accent}; border-radius: 12px;")
         self.hero_badge.setPixmap(render_svg_icon("download", ink, 22).pixmap(QSize(22, 22)))
-        self.dl_btn.setIcon(render_svg_icon("download", ink, 15))
         self.start_btn.setIcon(render_svg_icon("arrow-right", ink, 15))
+        self._update_primary_cta(self.url_input.text())
 
         self.sw_tray.set_accent(accent)
         self.sw_meta.set_accent(accent)
@@ -1321,17 +1602,35 @@ class GrootDownloaderWindow(QMainWindow):
 
         for card in self.cards:
             card.set_accent(accent)
+        for sc in self.search_cards:
+            sc.set_accent(accent, ink)
 
         self.icon = make_tray_icon(accent, ink)
         self.setWindowIcon(self.icon)
         if hasattr(self, "tray"):
             self.tray.setIcon(self.icon)
 
+    def _update_primary_cta(self, text: str) -> None:
+        ink = self._theme()["ink"]
+        clean = (text or "").strip()
+        if not clean or URL_CHECK_RE.match(clean):
+            self.dl_btn.setText("Скачать")
+            self.dl_btn.setIcon(render_svg_icon("download", ink, 15))
+        else:
+            self.dl_btn.setText("Найти")
+            self.dl_btn.setIcon(render_svg_icon("search", ink, 15))
+
+    def _sync_search_quality_badges(self) -> None:
+        q_lbl = self.mode_select.current_tag()
+        for sc in self.search_cards:
+            sc.set_quality_label(q_lbl)
+
     def _on_default_quality_changed(self, q_val: str) -> None:
         self.settings["default_quality"] = q_val
         save_settings(self.settings)
         if self.seg_toggle.current_index() == 0:
             self.mode_select.set_items(VIDEO_QUALITIES, q_val)
+            self._sync_search_quality_badges()
 
     def _on_tray_pref_changed(self, val: bool) -> None:
         self.settings["minimize_to_tray"] = val
@@ -1356,6 +1655,13 @@ class GrootDownloaderWindow(QMainWindow):
             self.root_stack.setCurrentIndex(0)
             self.prefs_btn.setText("К загрузкам")
 
+    def _switch_center_tab(self, idx: int) -> None:
+        self.center_stack.setCurrentIndex(idx)
+        self.tab_search_btn.setChecked(idx == 1)
+        self.tab_queue_btn.setChecked(idx == 2)
+        self.filter_wrap.setVisible(idx == 1 and bool(self.all_search_items))
+        self.clear_btn.setVisible(idx == 2 and any(c.finished for c in self.cards))
+
     def _toggle_logs(self, checked: bool) -> None:
         if self.root_stack.currentIndex() == 0:
             self.root_stack.setCurrentIndex(1)
@@ -1379,6 +1685,7 @@ class GrootDownloaderWindow(QMainWindow):
             self.mode_select.set_items(VIDEO_QUALITIES, self.settings.get("default_quality", "1080"))
         else:
             self.mode_select.set_items(AUDIO_QUALITIES, "mp3")
+        self._sync_search_quality_badges()
 
     def _init_tray(self) -> None:
         self.tray = QSystemTrayIcon(self)
@@ -1424,7 +1731,7 @@ class GrootDownloaderWindow(QMainWindow):
         if txt:
             self._finish_onboarding()
             self.url_input.setText(txt)
-            self.enqueue_download()
+            self.handle_submit()
 
     def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason in (
@@ -1459,7 +1766,7 @@ class GrootDownloaderWindow(QMainWindow):
         if txt.strip():
             self._finish_onboarding()
             self.url_input.setText(txt.strip())
-            self.enqueue_download()
+            self.handle_submit()
 
     def closeEvent(self, event) -> None:
         if self.settings.get("minimize_to_tray", True):
@@ -1485,20 +1792,103 @@ class GrootDownloaderWindow(QMainWindow):
             self.dir_btn.setToolTip(f"Папка сохранения: {self.out_dir}")
             self.welcome_dir_sub.setText(self.out_dir)
 
-    def enqueue_download(self) -> None:
+    def handle_submit(self) -> None:
         target = self.url_input.text().strip()
         if not target:
             return
+        if URL_CHECK_RE.match(target):
+            source = self._guess_source(target)
+            self.enqueue_download(target, target, source)
+            self.url_input.clear()
+        else:
+            self.start_search(target)
+
+    def _guess_source(self, url: str) -> str:
+        low = url.lower()
+        if "music.youtube.com" in low:
+            return "YT Music"
+        if "youtube.com" in low or "youtu.be" in low:
+            return "YouTube"
+        if "soundcloud.com" in low:
+            return "SoundCloud"
+        if "tiktok.com" in low:
+            return "TikTok"
+        if "instagram.com" in low:
+            return "Instagram"
+        return "Web"
+
+    def start_search(self, query: str) -> None:
+        self._clear_search_widgets()
+        self.all_search_items = []
+        self.tab_search_btn.setVisible(True)
+        self.tab_search_btn.setText("Результаты поиска")
+        self.search_status_lbl.setText(f"Поиск «{query}» на YouTube, YT Music и SoundCloud...")
+        self.search_status_lbl.setVisible(True)
+        self.filter_wrap.setVisible(False)
+        self._switch_center_tab(1)
+
+        if self.search_worker and self.search_worker.isRunning():
+            self.search_worker.quit()
+        self.search_worker = SearchWorker(query)
+        self.search_worker.log_signal.connect(self.log_box.append)
+        self.search_worker.results_ready.connect(self._on_search_results)
+        self.search_worker.start()
+
+    def _on_search_results(self, query: str, items: list[dict]) -> None:
+        self.all_search_items = items
+        self.tab_search_btn.setText(f"Результаты ({len(items)})")
+        if not items:
+            self.search_status_lbl.setText(f"По запросу «{query}» ничего не найдено")
+            self.search_status_lbl.setVisible(True)
+            self.filter_wrap.setVisible(False)
+            return
+        self.search_status_lbl.setVisible(False)
+        self.filter_wrap.setVisible(True)
+        self._render_filtered_results()
+
+    def _set_source_filter(self, src_key: str) -> None:
+        self.source_filter = src_key
+        for k, btn in self.filter_btns.items():
+            btn.setChecked(k == src_key)
+        self._render_filtered_results()
+
+    def _clear_search_widgets(self) -> None:
+        for sc in self.search_cards:
+            self.search_layout.removeWidget(sc)
+            sc.deleteLater()
+        self.search_cards = []
+
+    def _render_filtered_results(self) -> None:
+        self._clear_search_widgets()
+        t = self._theme()
+        q_lbl = self.mode_select.current_tag()
+        filtered = (
+            self.all_search_items
+            if self.source_filter == "Все"
+            else [x for x in self.all_search_items if x["source"] == self.source_filter]
+        )
+        for item in filtered:
+            sc = SearchResultCard(item, q_lbl, accent=t["accent"], ink=t["ink"])
+            sc.download_requested.connect(self._on_pick_search_result)
+            self.search_cards.append(sc)
+            self.search_layout.insertWidget(self.search_layout.count() - 1, sc)
+
+    def _on_pick_search_result(self, item: dict) -> None:
+        self.enqueue_download(item["url"], item["title"], item["source"])
+
+    def enqueue_download(self, target_url: str, display_title: str, source: str) -> None:
         mode = self.mode_select.current_data()
-        badge = self.mode_select.current_tag() or ("MP4" if self.seg_toggle.current_index() == 0 else "MP3")
+        badge = self.mode_select.current_tag()
         accent = self._theme()["accent"]
-        card = DownloadTaskCard(target, badge, self.out_dir, accent=accent)
+        card = DownloadTaskCard(display_title, badge, source, self.out_dir, accent=accent)
         self.cards.insert(0, card)
         self.queue_layout.insertWidget(0, card)
-        self.center_stack.setCurrentIndex(1)
-        self.url_input.clear()
+        self.tab_queue_btn.setVisible(True)
+        self.tab_queue_btn.setText(f"Очередь ({len(self.cards)})")
+        if self.center_stack.currentIndex() == 0:
+            self._switch_center_tab(2)
 
-        self.queue.append((target, mode, card))
+        self.queue.append((target_url, mode, card))
         self._pump_queue()
 
     def _pump_queue(self) -> None:
@@ -1517,7 +1907,8 @@ class GrootDownloaderWindow(QMainWindow):
 
     def _on_done(self, card: DownloadTaskCard, ok: bool, msg: str) -> None:
         card.set_done(ok, msg)
-        self.clear_btn.setVisible(any(c.finished for c in self.cards))
+        if self.center_stack.currentIndex() == 2:
+            self.clear_btn.setVisible(any(c.finished for c in self.cards))
         if not self.isVisible():
             self.tray.showMessage("Groot Downloader", msg, QSystemTrayIcon.MessageIcon.Information, 2500)
         self._pump_queue()
@@ -1531,9 +1922,11 @@ class GrootDownloaderWindow(QMainWindow):
             else:
                 keep.append(card)
         self.cards = keep
+        self.tab_queue_btn.setText(f"Очередь ({len(self.cards)})")
         self.clear_btn.setVisible(False)
         if not self.cards:
-            self.center_stack.setCurrentIndex(0)
+            self.tab_queue_btn.setVisible(False)
+            self._switch_center_tab(1 if self.all_search_items else 0)
 
 
 def main() -> None:
