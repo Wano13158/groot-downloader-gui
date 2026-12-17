@@ -2,7 +2,7 @@
 
 > **[🇬🇧 English](README.md)** · **[🇺🇦 Українська](README.uk.md)**
 
-Минималистичное десктопное приложение с иконкой в системном трее для поиска и скачивания видео (`360p`–`4K`) и аудио (`MP3 320k`, `256k AAC/M4A`, `Opus`) с YouTube, YouTube Music, SoundCloud, TikTok, Instagram и др.
+Минималистичное десктопное приложение с иконкой в системном трее для поиска и скачивания видео (`360p`–`4K`) и аудио (`CBR MP3 320k`, `M4A/AAC`, `Opus`) с YouTube, YouTube Music, SoundCloud, TikTok, Instagram и др.
 
 > Отдельный проект от Telegram-бота [`tg-media-downloader`](https://github.com/Wano13158/tg-media-downloader).
 

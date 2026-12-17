@@ -63,7 +63,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-APP_VERSION = "1.10.0"
+APP_VERSION = "1.11.0"
 GITHUB_REPO = "Wano13158/groot-downloader-gui"
 RELEASES_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 
@@ -132,11 +132,11 @@ I18N = {
         "dlg_dir": "Папка для сохранений",
         "q_best": "Лучшее качество",
         "q_low": "Низкое",
-        "q_mp3": "MP3 высокого качества",
-        "q_m4a": "AAC (YouTube Premium)",
+        "q_mp3": "MP3 (CBR 320k)",
+        "q_m4a": "Лучший AAC",
         "q_opus": "Оригинал потока",
         "cookies_title": "YouTube Premium через браузер",
-        "cookies_sub": "Доступ к 256k аудио, 1080p Premium и закрытым видео",
+        "cookies_sub": "Повышенный битрейт (где доступен) и закрытые видео",
         "cookies_off": "Выключено",
         "upd_title": "Обновления (v{ver})",
         "upd_sub_idle": "Проверка новых релизов на GitHub",
@@ -206,11 +206,11 @@ I18N = {
         "dlg_dir": "Папка для збережень",
         "q_best": "Найкраща якість",
         "q_low": "Низька",
-        "q_mp3": "MP3 високої якості",
-        "q_m4a": "AAC (YouTube Premium)",
+        "q_mp3": "MP3 (CBR 320k)",
+        "q_m4a": "Найкращий AAC",
         "q_opus": "Оригінал потоку",
         "cookies_title": "YouTube Premium через браузер",
-        "cookies_sub": "Доступ до 256k аудіо, 1080p Premium і приватних відео",
+        "cookies_sub": "Підвищений бітрейт (де доступно) та приватні відео",
         "cookies_off": "Вимкнено",
         "upd_title": "Оновлення (v{ver})",
         "upd_sub_idle": "Перевірка нових релізів на GitHub",
@@ -280,11 +280,11 @@ I18N = {
         "dlg_dir": "Choose download folder",
         "q_best": "Best quality",
         "q_low": "Low quality",
-        "q_mp3": "High quality MP3",
-        "q_m4a": "AAC (YouTube Premium)",
+        "q_mp3": "MP3 (CBR 320k)",
+        "q_m4a": "Best AAC",
         "q_opus": "Original stream",
         "cookies_title": "YouTube Premium via browser",
-        "cookies_sub": "Unlocks 256k audio, 1080p Premium, and restricted videos",
+        "cookies_sub": "Higher bitrate streams (where available) and restricted videos",
         "cookies_off": "Disabled",
         "upd_title": "Updates (v{ver})",
         "upd_sub_idle": "Check for new releases on GitHub",
@@ -323,7 +323,7 @@ def get_audio_qualities(lang: str) -> list[tuple[str, str, str]]:
     s = I18N.get(lang, I18N["ru"])
     return [
         (s["q_mp3"], "mp3", "MP3 320k"),
-        (s["q_m4a"], "m4a", "256k M4A"),
+        (s["q_m4a"], "m4a", "M4A"),
         (s["q_opus"], "opus", "Opus"),
     ]
 
@@ -1233,11 +1233,11 @@ class DownloadWorker(QThread):
             pps: list[dict] = []
             if self.mode == "mp3":
                 opts["format"] = "bestaudio/best"
-                pps.append({"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "0"})
+                pps.append({"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "320"})
             elif self.mode == "m4a":
-                # Prefer native 256k/128k AAC (.m4a) — avoids unnecessary transcoding and works cleanly with YouTube Premium
+                # Keep native M4A/AAC untouched (128k free / 160k SoundCloud / 256k Premium where available)
                 opts["format"] = "bestaudio[ext=m4a]/bestaudio/best"
-                pps.append({"key": "FFmpegExtractAudio", "preferredcodec": "m4a", "preferredquality": "0"})
+                pps.append({"key": "FFmpegExtractAudio", "preferredcodec": "m4a", "preferredquality": "256"})
             elif self.mode == "opus":
                 opts["format"] = "bestaudio/best"
                 pps.append({"key": "FFmpegExtractAudio", "preferredcodec": "opus", "preferredquality": "0"})

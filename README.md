@@ -2,7 +2,7 @@
 
 > **[🇺🇦 Українська версія (Ukrainian)](README.uk.md)** · **[Русская версия (Russian)](README.ru.md)**
 
-Minimalist desktop application with a system tray icon for searching and downloading videos (`360p` to `4K`) and audio (`MP3 320k`, `256k AAC/M4A`, `Opus`) from YouTube, YouTube Music, SoundCloud, TikTok, Instagram, and more.
+Minimalist desktop application with a system tray icon for searching and downloading videos (`360p` to `4K`) and audio (`CBR MP3 320k`, `M4A/AAC`, `Opus`) from YouTube, YouTube Music, SoundCloud, TikTok, Instagram, and more.
 
 > Separate project from the Telegram bot [`tg-media-downloader`](https://github.com/Wano13158/tg-media-downloader).
 
