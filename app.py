@@ -123,8 +123,11 @@ I18N = {
         "q_best": "Лучшее качество",
         "q_low": "Низкое",
         "q_mp3": "MP3 высокого качества",
-        "q_flac": "FLAC без потерь",
+        "q_m4a": "AAC (YouTube Premium)",
         "q_opus": "Оригинал потока",
+        "cookies_title": "YouTube Premium через браузер",
+        "cookies_sub": "Доступ к 256k аудио, 1080p Premium и закрытым видео",
+        "cookies_off": "Выключено",
         "theme_indigo": "Индиго",
         "theme_emerald": "Изумруд",
         "theme_amber": "Янтарь",
@@ -182,8 +185,11 @@ I18N = {
         "q_best": "Найкраща якість",
         "q_low": "Низька",
         "q_mp3": "MP3 високої якості",
-        "q_flac": "FLAC без втрат",
+        "q_m4a": "AAC (YouTube Premium)",
         "q_opus": "Оригінал потоку",
+        "cookies_title": "YouTube Premium через браузер",
+        "cookies_sub": "Доступ до 256k аудіо, 1080p Premium і приватних відео",
+        "cookies_off": "Вимкнено",
         "theme_indigo": "Індиго",
         "theme_emerald": "Смарагд",
         "theme_amber": "Бурштин",
@@ -241,8 +247,11 @@ I18N = {
         "q_best": "Best quality",
         "q_low": "Low quality",
         "q_mp3": "High quality MP3",
-        "q_flac": "Lossless FLAC",
+        "q_m4a": "AAC (YouTube Premium)",
         "q_opus": "Original stream",
+        "cookies_title": "YouTube Premium via browser",
+        "cookies_sub": "Unlocks 256k audio, 1080p Premium, and restricted videos",
+        "cookies_off": "Disabled",
         "theme_indigo": "Indigo",
         "theme_emerald": "Emerald",
         "theme_amber": "Amber",
@@ -268,8 +277,21 @@ def get_audio_qualities(lang: str) -> list[tuple[str, str, str]]:
     s = I18N.get(lang, I18N["ru"])
     return [
         (s["q_mp3"], "mp3", "MP3 320k"),
-        (s["q_flac"], "flac", "FLAC"),
+        (s["q_m4a"], "m4a", "256k M4A"),
         (s["q_opus"], "opus", "Opus"),
+    ]
+
+
+def get_browser_choices(lang: str) -> list[tuple[str, str, str]]:
+    s = I18N.get(lang, I18N["ru"])
+    return [
+        (s["cookies_off"], "none", ""),
+        ("Firefox", "firefox", "Cookies"),
+        ("Google Chrome", "chrome", "Cookies"),
+        ("Chromium", "chromium", "Cookies"),
+        ("Microsoft Edge", "edge", "Cookies"),
+        ("Brave", "brave", "Cookies"),
+        ("Opera", "opera", "Cookies"),
     ]
 
 
@@ -434,6 +456,7 @@ def load_settings() -> dict:
         "theme": "indigo",
         "out_dir": str(Path.home() / "Downloads" / "GrootDownloader"),
         "default_quality": "1080",
+        "browser_cookies": "none",
         "minimize_to_tray": True,
         "embed_metadata": True,
     }
@@ -813,7 +836,7 @@ class RoundedSelect(QPushButton):
             self._index,
             self._accent,
             anchor,
-            min_width=max(244, self.width()),
+            min_width=max(264, self.width()),
         )
         self._popup.selected.connect(self._on_selected)
 
@@ -888,7 +911,7 @@ def _detect_js_runtimes() -> dict:
     return {}
 
 
-def _ytdlp_base_opts() -> dict:
+def _ytdlp_base_opts(browser_cookies: str = "none") -> dict:
     opts: dict = {
         "quiet": True,
         "no_warnings": False,
@@ -898,6 +921,8 @@ def _ytdlp_base_opts() -> dict:
     jsr = _detect_js_runtimes()
     if jsr:
         opts["js_runtimes"] = jsr
+    if browser_cookies and browser_cookies != "none":
+        opts["cookiesfrombrowser"] = (browser_cookies,)
     return opts
 
 
@@ -1031,25 +1056,21 @@ class DownloadWorker(QThread):
     progress_signal = pyqtSignal(int, str)
     done_signal = pyqtSignal(bool, str)
 
-    def __init__(self, target: str, mode: str, out_dir: str, embed_meta: bool = True, lang: str = "ru"):
+    def __init__(self, target: str, mode: str, out_dir: str, embed_meta: bool = True, lang: str = "ru", browser_cookies: str = "none"):
         super().__init__()
         self.target = target.strip()
         self.mode = mode
         self.out_dir = out_dir
         self.embed_meta = embed_meta
         self.lang = lang if lang in I18N else "ru"
+        self.browser_cookies = browser_cookies or "none"
 
     def _tr(self, key: str, **kw) -> str:
         s = I18N[self.lang].get(key, key)
         return s.format(**kw) if kw else s
 
-    def run(self) -> None:
-        os.makedirs(self.out_dir, exist_ok=True)
-        target = self.target
-        if not URL_CHECK_RE.match(target):
-            target = f"ytsearch1:{target}"
-
-        opts = _ytdlp_base_opts()
+    def _build_opts(self, browser_cookies: str) -> dict:
+        opts = _ytdlp_base_opts(browser_cookies=browser_cookies)
         opts.update(
             {
                 "outtmpl": os.path.join(self.out_dir, "%(title).100s.%(ext)s"),
@@ -1058,14 +1079,17 @@ class DownloadWorker(QThread):
             }
         )
 
-        if self.mode in ("mp3", "flac", "opus"):
-            opts["format"] = "bestaudio/best"
+        if self.mode in ("mp3", "m4a", "opus"):
             pps: list[dict] = []
             if self.mode == "mp3":
+                opts["format"] = "bestaudio/best"
                 pps.append({"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "0"})
-            elif self.mode == "flac":
-                pps.append({"key": "FFmpegExtractAudio", "preferredcodec": "flac", "preferredquality": "0"})
+            elif self.mode == "m4a":
+                # Prefer native 256k/128k AAC (.m4a) — avoids unnecessary transcoding and works cleanly with YouTube Premium
+                opts["format"] = "bestaudio[ext=m4a]/bestaudio/best"
+                pps.append({"key": "FFmpegExtractAudio", "preferredcodec": "m4a", "preferredquality": "0"})
             elif self.mode == "opus":
+                opts["format"] = "bestaudio/best"
                 pps.append({"key": "FFmpegExtractAudio", "preferredcodec": "opus", "preferredquality": "0"})
             if self.embed_meta:
                 opts["writethumbnail"] = True
@@ -1102,25 +1126,42 @@ class DownloadWorker(QThread):
 
         opts["progress_hooks"] = [on_progress]
         opts["postprocessor_hooks"] = [on_pp]
+        return opts
 
-        self.log_signal.emit(f"> Download [{self.mode}]: {target}")
+    def run(self) -> None:
+        os.makedirs(self.out_dir, exist_ok=True)
+        target = self.target
+        if not URL_CHECK_RE.match(target):
+            target = f"ytsearch1:{target}"
+
+        self.log_signal.emit(f"> Download [{self.mode}] cookies={self.browser_cookies}: {target}")
         self.progress_signal.emit(4, self._tr("prep"))
 
-        try:
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                rc = ydl.download([target])
-            if rc == 0:
-                self.progress_signal.emit(100, self._tr("saved"))
-                self.done_signal.emit(True, self._tr("saved"))
-            else:
-                self.done_signal.emit(False, self._tr("err_code", rc=rc))
-        except yt_dlp.utils.DownloadError as e:
-            msg = str(e).splitlines()[-1] if str(e) else self._tr("err_code", rc=1)
-            self.log_signal.emit(f"ERR: {e}")
-            self.done_signal.emit(False, msg[:48])
-        except Exception as e:
-            self.log_signal.emit(f"ERR: {e}")
-            self.done_signal.emit(False, self._tr("err_generic", err=str(e)[:40]))
+        use_browser = self.browser_cookies
+        for attempt in range(2):
+            try:
+                opts = self._build_opts(use_browser)
+                with yt_dlp.YoutubeDL(opts) as ydl:
+                    rc = ydl.download([target])
+                if rc == 0:
+                    self.progress_signal.emit(100, self._tr("saved"))
+                    self.done_signal.emit(True, self._tr("saved"))
+                else:
+                    self.done_signal.emit(False, self._tr("err_code", rc=rc))
+                return
+            except Exception as e:
+                if attempt == 0 and use_browser and use_browser != "none":
+                    self.log_signal.emit(f"WARN: Browser cookies ({use_browser}) failed ({e}), retrying without cookies...")
+                    use_browser = "none"
+                    continue
+                if isinstance(e, yt_dlp.utils.DownloadError):
+                    msg = str(e).splitlines()[-1] if str(e) else self._tr("err_code", rc=1)
+                    self.log_signal.emit(f"ERR: {e}")
+                    self.done_signal.emit(False, msg[:48])
+                else:
+                    self.log_signal.emit(f"ERR: {e}")
+                    self.done_signal.emit(False, self._tr("err_generic", err=str(e)[:40]))
+                return
 
 
 class SearchResultCard(QFrame):
@@ -1300,8 +1341,8 @@ class GrootDownloaderWindow(QMainWindow):
         super().__init__()
         self.settings = load_settings()
         self.setWindowTitle("Groot Downloader")
-        self.resize(780, 560)
-        self.setMinimumSize(660, 480)
+        self.resize(780, 600)
+        self.setMinimumSize(660, 520)
         self.setAcceptDrops(True)
 
         self.out_dir = self.settings["out_dir"]
@@ -1436,6 +1477,25 @@ class GrootDownloaderWindow(QMainWindow):
         self.welcome_quality_sel.changed.connect(self._on_default_quality_changed)
         row_q.addWidget(self.welcome_quality_sel)
         pl.addLayout(row_q)
+        pl.addWidget(self._make_divider())
+
+        # YouTube Premium Browser Cookies row
+        row_ck = QHBoxLayout()
+        row_ck.setSpacing(12)
+        ck_lbl = QVBoxLayout()
+        ck_lbl.setSpacing(2)
+        self.ck_t = QLabel()
+        self.ck_t.setStyleSheet("font-size: 13px; font-weight: 600; color: #F2F3F5;")
+        self.ck_s = QLabel()
+        self.ck_s.setStyleSheet("font-size: 12px; color: #8F95A3;")
+        ck_lbl.addWidget(self.ck_t)
+        ck_lbl.addWidget(self.ck_s)
+        row_ck.addLayout(ck_lbl, 1)
+
+        self.browser_select = RoundedSelect()
+        self.browser_select.changed.connect(self._on_browser_cookies_changed)
+        row_ck.addWidget(self.browser_select)
+        pl.addLayout(row_ck)
         pl.addWidget(self._make_divider())
 
         row_dir = QHBoxLayout()
@@ -1902,6 +1962,7 @@ class GrootDownloaderWindow(QMainWindow):
         self.lang_select.set_accent(accent)
         self.mode_select.set_accent(accent)
         self.welcome_quality_sel.set_accent(accent)
+        self.browser_select.set_accent(accent)
 
         for key, sw in self.theme_swatches.items():
             sw_color = ACCENT_THEMES[key]["accent"]
@@ -1933,6 +1994,8 @@ class GrootDownloaderWindow(QMainWindow):
         self.acc_s.setText(self._tr("accent_sub"))
         self.qt.setText(self._tr("def_q_title"))
         self.qs.setText(self._tr("def_q_sub"))
+        self.ck_t.setText(self._tr("cookies_title"))
+        self.ck_s.setText(self._tr("cookies_sub"))
         self.dt.setText(self._tr("dir_title"))
         self.w_dir_btn.setText(self._tr("choose"))
         self.tr_t.setText(self._tr("tray_pref"))
@@ -1945,6 +2008,10 @@ class GrootDownloaderWindow(QMainWindow):
         self.welcome_quality_sel.set_items(
             get_video_qualities(lang),
             self.settings.get("default_quality", "1080"),
+        )
+        self.browser_select.set_items(
+            get_browser_choices(lang),
+            self.settings.get("browser_cookies", "none"),
         )
 
         self.url_input.setPlaceholderText(self._tr("input_ph"))
@@ -1997,6 +2064,10 @@ class GrootDownloaderWindow(QMainWindow):
         q_lbl = self.mode_select.current_tag()
         for sc in self.search_cards:
             sc.set_quality_label(q_lbl)
+
+    def _on_browser_cookies_changed(self, browser_key: str) -> None:
+        self.settings["browser_cookies"] = browser_key or "none"
+        save_settings(self.settings)
 
     def _on_default_quality_changed(self, q_val: str) -> None:
         self.settings["default_quality"] = q_val
@@ -2322,7 +2393,15 @@ class GrootDownloaderWindow(QMainWindow):
         target, mode, card = self.queue.popleft()
         embed_meta = bool(self.settings.get("embed_metadata", True))
         lang = self.settings.get("lang", "ru")
-        self.worker = DownloadWorker(target, mode, self.out_dir, embed_meta=embed_meta, lang=lang)
+        browser_cookies = self.settings.get("browser_cookies", "none")
+        self.worker = DownloadWorker(
+            target,
+            mode,
+            self.out_dir,
+            embed_meta=embed_meta,
+            lang=lang,
+            browser_cookies=browser_cookies,
+        )
         self.worker.log_signal.connect(self.log_box.append)
         self.worker.title_signal.connect(card.set_title)
         self.worker.progress_signal.connect(card.set_progress)
