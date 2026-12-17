@@ -1,26 +1,30 @@
-# 🌳 Groot Downloader GUI (Windows & Linux)
+# Groot Downloader GUI (Windows & Linux)
 
 > **[🇬🇧 English](README.md)** · **[Русская версия](README.ru.md)**
 
-Десктопний застосунок з іконкою в системному треї (статус-барі) для завантаження відео, аудіо та пошуку музики (YouTube / SoundCloud) через графічний інтерфейс.
+Мінімалістичний десктопний застосунок з іконкою в системному треї для пошуку та завантаження відео (`360p`–`4K`) і аудіо (`MP3 320k`, `256k AAC/M4A`, `Opus`) з YouTube, YouTube Music, SoundCloud, TikTok, Instagram тощо.
 
 > Окремий проєкт від Telegram-бота [`tg-media-downloader`](https://github.com/Wano13158/tg-media-downloader).
 
-## ✨ Можливості
-- Працює на **Windows** та **Linux** (згортається в системний трей / статус-бар при закритті вікна).
-- Завантаження відео (`Best MP4`, `720p MP4`) та аудіо (`MP3` з обкладинкою і метаданими).
-- Пошук та завантаження музики за назвою з **YouTube** і **SoundCloud**.
-- Вибір папки збереження та живий лог завантаження.
+## Можливості
+- **Інсталятори для Windows і Linux** (ярлик у меню програм / Пуск, робота в системному треї).
+- **Розумний пошук:** у режимі «Відео» шукає відео (YouTube / Shorts), у режимі «Аудіо» — одразу по YouTube, YT Music та SoundCloud.
+- **Підтримка YouTube Premium:** підхоплює cookies із браузера (`Firefox`, `Chrome`, `Edge`, `Brave` тощо) для 256k AAC та приватних відео.
+- **Кастомізація:** жива зміна мови (`Українська`, `English`, `Русский`), 4 акцентні теми, закруглений UI, черга завантажень і згортані логи.
 
-## 🚀 Запуск із вихідного коду
+## Встановлення
+
+### Windows
+Завантаж **`GrootDownloader-Setup-v*.exe`** зі сторінки **[Releases](https://github.com/Wano13158/groot-downloader-gui/releases)** і запусти звичайний майстер встановлення.
+
+### Linux (однією командою)
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/python3 app.py
+curl -fsSL https://raw.githubusercontent.com/Wano13158/groot-downloader-gui/main/packaging/linux/install.sh | bash
 ```
-*(Для роботи потрібен `ffmpeg` у PATH.)*
+Або завантаж `groot-downloader-linux-v*.tar.gz` із **[Releases](https://github.com/Wano13158/groot-downloader-gui/releases)**, розпакуй та запусти `./install.sh`.
 
-## 📦 Збірка `.exe` (Windows) та бінарника (Linux)
-- **Windows:** запусти `build_windows.bat` → `dist\GrootDownloader.exe`
-- **Linux:** запусти `bash build_linux.sh` → `dist/groot-downloader`
-- Або завантаж готові збірки у розділі **Releases** / **Actions** на GitHub.
+Видалення на Linux:
+```bash
+curl -fsSL https://raw.githubusercontent.com/Wano13158/groot-downloader-gui/main/packaging/linux/uninstall.sh | bash
+```
+*(Для об'єднання відео/аудіо потрібен `ffmpeg` у PATH.)*

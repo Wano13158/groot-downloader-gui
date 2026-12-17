@@ -1,9 +1,13 @@
-name: Build Windows & Linux
+name: Build Installers (Windows & Linux)
 
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-windows:
@@ -13,14 +17,32 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: |
+      - name: Build EXE and Inno Setup Installer
+        shell: pwsh
+        run: |
+          $ver = if ($env:GITHUB_REF_NAME -match '^v(.+)$') { $matches[1] } else { "1.9.0" }
           python -m pip install --upgrade pip pyinstaller
           pip install -r requirements.txt
-          pyinstaller --onefile --windowed --collect-all yt_dlp_ejs --name GrootDownloader app.py
+          pyinstaller --onefile --windowed --icon packaging/windows/app.ico --collect-all yt_dlp_ejs --name GrootDownloader app.py
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\Languages\Ukrainian.isl")) {
+            (Get-Content packaging\windows\installer.iss) -notmatch 'Ukrainian\.isl' | Set-Content packaging\windows\installer.iss
+          }
+          if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\Languages\Russian.isl")) {
+            (Get-Content packaging\windows\installer.iss) -notmatch 'Russian\.isl' | Set-Content packaging\windows\installer.iss
+          }
+          & $iscc "/DMyAppVersion=$ver" packaging\windows\installer.iss
       - uses: actions/upload-artifact@v4
         with:
-          name: GrootDownloader-Windows
-          path: dist/GrootDownloader.exe
+          name: GrootDownloader-Windows-Setup
+          path: |
+            dist/GrootDownloader.exe
+            dist/GrootDownloader-Setup-v*.exe
+      - name: Upload Windows Setup to Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload ${{ github.ref_name }} dist/GrootDownloader-Setup-*.exe dist/GrootDownloader.exe --clobber
 
   build-linux:
     runs-on: ubuntu-latest
@@ -29,11 +51,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: |
+      - name: Build Linux binary and installer archive
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          [[ "$GITHUB_REF_TYPE" != "tag" ]] && VER="1.9.0"
           python -m pip install --upgrade pip pyinstaller
           pip install -r requirements.txt
           pyinstaller --onefile --windowed --collect-all yt_dlp_ejs --name groot-downloader app.py
+          mkdir -p pkg/groot-downloader-linux
+          cp dist/groot-downloader pkg/groot-downloader-linux/
+          cp packaging/linux/install.sh packaging/linux/uninstall.sh packaging/groot-downloader.svg pkg/groot-downloader-linux/
+          chmod +x pkg/groot-downloader-linux/*.sh pkg/groot-downloader-linux/groot-downloader
+          tar -czf "dist/groot-downloader-linux-v${VER}.tar.gz" -C pkg groot-downloader-linux
       - uses: actions/upload-artifact@v4
         with:
-          name: GrootDownloader-Linux
-          path: dist/groot-downloader
+          name: GrootDownloader-Linux-Installer
+          path: dist/groot-downloader-linux-*.tar.gz

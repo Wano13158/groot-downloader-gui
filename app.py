@@ -30,6 +30,7 @@ from PyQt6.QtGui import (
     QColor,
     QDesktopServices,
     QFont,
+    QGuiApplication,
     QIcon,
     QKeySequence,
     QPainter,
@@ -423,6 +424,11 @@ def render_svg_icon(name: str, color: str = "#F2F3F5", size: int = 16) -> QIcon:
     return QIcon(pm)
 
 
+def _supports_window_opacity() -> bool:
+    plat = (QGuiApplication.platformName() or "").lower()
+    return "wayland" not in plat and "offscreen" not in plat
+
+
 def make_tray_icon(accent_hex: str = "#5E6AD2", ink_hex: str = "#FFFFFF") -> QIcon:
     pm = QPixmap(64, 64)
     pm.fill(Qt.GlobalColor.transparent)
@@ -753,15 +759,17 @@ class RoundedSelectPopup(QWidget):
         end_pos = QPoint(anchor_global.x(), anchor_global.y() + 6)
         start_pos = QPoint(end_pos.x(), end_pos.y() - 6)
         self.move(start_pos)
-        self.setWindowOpacity(0.0)
-        self.show()
-
-        self._anim_op = QPropertyAnimation(self, b"windowOpacity", self)
-        self._anim_op.setDuration(140)
-        self._anim_op.setStartValue(0.0)
-        self._anim_op.setEndValue(1.0)
-        self._anim_op.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self._anim_op.start()
+        if _supports_window_opacity():
+            self.setWindowOpacity(0.0)
+            self.show()
+            self._anim_op = QPropertyAnimation(self, b"windowOpacity", self)
+            self._anim_op.setDuration(140)
+            self._anim_op.setStartValue(0.0)
+            self._anim_op.setEndValue(1.0)
+            self._anim_op.setEasingCurve(QEasingCurve.Type.OutCubic)
+            self._anim_op.start()
+        else:
+            self.show()
 
         self._anim_pos = QPropertyAnimation(self, b"pos", self)
         self._anim_pos.setDuration(140)
@@ -2164,7 +2172,10 @@ class GrootDownloaderWindow(QMainWindow):
             self.filter_layout.addWidget(fb)
 
     def _init_tray(self) -> None:
-        self.tray = QSystemTrayIcon(self)
+        t = self._theme()
+        self.icon = make_tray_icon(t["accent"], t["ink"])
+        self.setWindowIcon(self.icon)
+        self.tray = QSystemTrayIcon(self.icon, self)
         self.tray.setToolTip("Groot Downloader")
         menu = QMenu()
 
@@ -2217,16 +2228,20 @@ class GrootDownloaderWindow(QMainWindow):
             self.show_window()
 
     def show_window(self) -> None:
-        self.setWindowOpacity(0.0)
-        self.showNormal()
-        self.activateWindow()
-        anim = QPropertyAnimation(self, b"windowOpacity", self)
-        anim.setDuration(160)
-        anim.setStartValue(0.0)
-        anim.setEndValue(1.0)
-        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-        anim.start()
-        self._show_anim = anim
+        if _supports_window_opacity():
+            self.setWindowOpacity(0.0)
+            self.showNormal()
+            self.activateWindow()
+            anim = QPropertyAnimation(self, b"windowOpacity", self)
+            anim.setDuration(160)
+            anim.setStartValue(0.0)
+            anim.setEndValue(1.0)
+            anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+            anim.start()
+            self._show_anim = anim
+        else:
+            self.showNormal()
+            self.activateWindow()
 
     def dragEnterEvent(self, event) -> None:
         if event.mimeData().hasUrls() or event.mimeData().hasText():
@@ -2433,7 +2448,9 @@ class GrootDownloaderWindow(QMainWindow):
 
 
 def main() -> None:
+    os.environ.pop("QT_STYLE_OVERRIDE", None)
     app = QApplication(sys.argv)
+    app.setStyle("Fusion")
     app.setQuitOnLastWindowClosed(False)
     win = GrootDownloaderWindow()
     win.show()
