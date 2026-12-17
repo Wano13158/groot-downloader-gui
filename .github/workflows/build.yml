@@ -1,0 +1,39 @@
+name: Build Windows & Linux
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          python -m pip install --upgrade pip pyinstaller
+          pip install -r requirements.txt
+          pyinstaller --onefile --windowed --name GrootDownloader app.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GrootDownloader-Windows
+          path: dist/GrootDownloader.exe
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          python -m pip install --upgrade pip pyinstaller
+          pip install -r requirements.txt
+          pyinstaller --onefile --windowed --name groot-downloader app.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GrootDownloader-Linux
+          path: dist/groot-downloader
