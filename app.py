@@ -64,6 +64,215 @@ URL_CHECK_RE = re.compile(r"^https?://", re.IGNORECASE)
 CONFIG_DIR = Path.home() / ".config" / "groot-downloader"
 CONFIG_FILE = CONFIG_DIR / "settings.json"
 
+LANGUAGES = [
+    ("Русский", "ru", "RU"),
+    ("Українська", "uk", "UK"),
+    ("English", "en", "EN"),
+]
+
+I18N = {
+    "ru": {
+        "welcome_title": "Добро пожаловать в Groot Downloader",
+        "welcome_sub": "Выберите язык, стиль интерфейса и параметры по умолчанию",
+        "lang_title": "Язык интерфейса",
+        "lang_sub": "Применяется сразу ко всем элементам",
+        "accent_title": "Акцентный цвет",
+        "accent_sub": "Кнопка действия, индикатор прогресса и выделение",
+        "def_q_title": "Качество видео по умолчанию",
+        "def_q_sub": "От 360p и 480p до Full HD и 4K",
+        "dir_title": "Папка сохранения",
+        "choose": "Выбрать",
+        "tray_pref": "Сворачивать в системный трей при закрытии",
+        "meta_pref": "Вшивать обложку и теги в аудиофайлы",
+        "start_btn": "Начать работу",
+        "input_ph": "Вставьте ссылку (YouTube, TikTok...) или введите название для поиска",
+        "paste_tip": "Вставить из буфера обмена (Ctrl+V)",
+        "download": "Скачать",
+        "search": "Найти",
+        "video": "Видео",
+        "audio": "Аудио",
+        "dir_tip": "Папка сохранения: {dir}",
+        "tab_results": "Результаты",
+        "tab_results_n": "Результаты ({n})",
+        "tab_queue": "Очередь загрузок",
+        "tab_queue_n": "Очередь ({n})",
+        "filter_all": "Все",
+        "clear_done": "Очистить завершённые",
+        "empty_title": "Готов к работе",
+        "empty_sub": "Вставьте ссылку для скачивания или введите название для поиска",
+        "searching": "Поиск «{q}» на {where}...",
+        "not_found": "По запросу «{q}» ничего не найдено",
+        "queued": "В очереди",
+        "open_folder": "Открыть папку",
+        "prep": "Подготовка",
+        "dl_pct": "Загрузка {pct}%",
+        "processing": "Обработка",
+        "saved": "Сохранено",
+        "err_code": "Ошибка (код {rc})",
+        "err_generic": "Ошибка: {err}",
+        "tray_hint_on": "Сворачивается в системный трей",
+        "tray_hint_off": "Закрытие завершает приложение",
+        "prefs": "Настройки",
+        "back_dl": "К загрузкам",
+        "logs": "Логи",
+        "tray_open": "Открыть окно",
+        "tray_paste": "Скачать из буфера",
+        "tray_quit": "Выход",
+        "tray_hidden": "Приложение свёрнуто в трей",
+        "dlg_dir": "Папка для сохранений",
+        "q_best": "Лучшее качество",
+        "q_low": "Низкое",
+        "q_mp3": "MP3 высокого качества",
+        "q_flac": "FLAC без потерь",
+        "q_opus": "Оригинал потока",
+        "theme_indigo": "Индиго",
+        "theme_emerald": "Изумруд",
+        "theme_amber": "Янтарь",
+        "theme_mono": "Графит",
+    },
+    "uk": {
+        "welcome_title": "Ласкаво просимо до Groot Downloader",
+        "welcome_sub": "Оберіть мову, стиль інтерфейсу та параметри за замовчуванням",
+        "lang_title": "Мова інтерфейсу",
+        "lang_sub": "Застосовується одразу до всіх елементів",
+        "accent_title": "Акцентний колір",
+        "accent_sub": "Кнопка дії, індикатор прогресу та виділення",
+        "def_q_title": "Якість відео за замовчуванням",
+        "def_q_sub": "Від 360p і 480p до Full HD та 4K",
+        "dir_title": "Папка збереження",
+        "choose": "Обрати",
+        "tray_pref": "Згортати в системний трей при закритті",
+        "meta_pref": "Вшивати обкладинку та теги в аудіофайли",
+        "start_btn": "Почати роботу",
+        "input_ph": "Вставте посилання (YouTube, TikTok...) або введіть назву для пошуку",
+        "paste_tip": "Вставити з буфера обміну (Ctrl+V)",
+        "download": "Завантажити",
+        "search": "Знайти",
+        "video": "Відео",
+        "audio": "Аудіо",
+        "dir_tip": "Папка збереження: {dir}",
+        "tab_results": "Результати",
+        "tab_results_n": "Результати ({n})",
+        "tab_queue": "Черга завантажень",
+        "tab_queue_n": "Черга ({n})",
+        "filter_all": "Усі",
+        "clear_done": "Очистити завершені",
+        "empty_title": "Готовий до роботи",
+        "empty_sub": "Вставте посилання для завантаження або введіть назву для пошуку",
+        "searching": "Пошук «{q}» на {where}...",
+        "not_found": "За запитом «{q}» нічого не знайдено",
+        "queued": "У черзі",
+        "open_folder": "Відкрити папку",
+        "prep": "Підготовка",
+        "dl_pct": "Завантаження {pct}%",
+        "processing": "Обробка",
+        "saved": "Збережено",
+        "err_code": "Помилка (код {rc})",
+        "err_generic": "Помилка: {err}",
+        "tray_hint_on": "Згортається в системний трей",
+        "tray_hint_off": "Закриття завершує застосунок",
+        "prefs": "Налаштування",
+        "back_dl": "До завантажень",
+        "logs": "Логи",
+        "tray_open": "Відкрити вікно",
+        "tray_paste": "Завантажити з буфера",
+        "tray_quit": "Вихід",
+        "tray_hidden": "Застосунок згорнуто в трей",
+        "dlg_dir": "Папка для збережень",
+        "q_best": "Найкраща якість",
+        "q_low": "Низька",
+        "q_mp3": "MP3 високої якості",
+        "q_flac": "FLAC без втрат",
+        "q_opus": "Оригінал потоку",
+        "theme_indigo": "Індиго",
+        "theme_emerald": "Смарагд",
+        "theme_amber": "Бурштин",
+        "theme_mono": "Графіт",
+    },
+    "en": {
+        "welcome_title": "Welcome to Groot Downloader",
+        "welcome_sub": "Choose your language, accent style, and default presets",
+        "lang_title": "Interface language",
+        "lang_sub": "Updates all labels immediately",
+        "accent_title": "Accent color",
+        "accent_sub": "Primary button, progress track, and active highlight",
+        "def_q_title": "Default video quality",
+        "def_q_sub": "From 360p and 480p up to Full HD and 4K",
+        "dir_title": "Download folder",
+        "choose": "Browse",
+        "tray_pref": "Minimize to system tray on close",
+        "meta_pref": "Embed cover art and metadata into audio",
+        "start_btn": "Get started",
+        "input_ph": "Paste a link (YouTube, TikTok...) or type a search query",
+        "paste_tip": "Paste from clipboard (Ctrl+V)",
+        "download": "Download",
+        "search": "Search",
+        "video": "Video",
+        "audio": "Audio",
+        "dir_tip": "Save folder: {dir}",
+        "tab_results": "Results",
+        "tab_results_n": "Results ({n})",
+        "tab_queue": "Download queue",
+        "tab_queue_n": "Queue ({n})",
+        "filter_all": "All",
+        "clear_done": "Clear completed",
+        "empty_title": "Ready",
+        "empty_sub": "Paste a URL to download or type a title to search",
+        "searching": "Searching “{q}” on {where}...",
+        "not_found": "No results found for “{q}”",
+        "queued": "Queued",
+        "open_folder": "Open folder",
+        "prep": "Preparing",
+        "dl_pct": "Downloading {pct}%",
+        "processing": "Processing",
+        "saved": "Saved",
+        "err_code": "Failed (code {rc})",
+        "err_generic": "Error: {err}",
+        "tray_hint_on": "Minimizes to system tray",
+        "tray_hint_off": "Closing exits application",
+        "prefs": "Settings",
+        "back_dl": "Downloads",
+        "logs": "Logs",
+        "tray_open": "Open window",
+        "tray_paste": "Download from clipboard",
+        "tray_quit": "Quit",
+        "tray_hidden": "Minimized to tray",
+        "dlg_dir": "Choose download folder",
+        "q_best": "Best quality",
+        "q_low": "Low quality",
+        "q_mp3": "High quality MP3",
+        "q_flac": "Lossless FLAC",
+        "q_opus": "Original stream",
+        "theme_indigo": "Indigo",
+        "theme_emerald": "Emerald",
+        "theme_amber": "Amber",
+        "theme_mono": "Graphite",
+    },
+}
+
+
+def get_video_qualities(lang: str) -> list[tuple[str, str, str]]:
+    s = I18N.get(lang, I18N["ru"])
+    return [
+        (s["q_best"], "best", "Best MP4"),
+        ("4K Ultra HD", "2160", "2160p"),
+        ("2K Quad HD", "1440", "1440p"),
+        ("Full HD", "1080", "1080p"),
+        ("HD Ready", "720", "720p"),
+        ("Standard", "480", "480p"),
+        (s["q_low"], "360", "360p"),
+    ]
+
+
+def get_audio_qualities(lang: str) -> list[tuple[str, str, str]]:
+    s = I18N.get(lang, I18N["ru"])
+    return [
+        (s["q_mp3"], "mp3", "MP3 320k"),
+        (s["q_flac"], "flac", "FLAC"),
+        (s["q_opus"], "opus", "Opus"),
+    ]
+
+
 ACCENT_THEMES = {
     "indigo": {
         "name": "Индиго",
@@ -221,6 +430,7 @@ def fmt_duration(sec) -> str:
 def load_settings() -> dict:
     defaults = {
         "onboarded": False,
+        "lang": "ru",
         "theme": "indigo",
         "out_dir": str(Path.home() / "Downloads" / "GrootDownloader"),
         "default_quality": "1080",
@@ -236,6 +446,8 @@ def load_settings() -> dict:
         pass
     if defaults.get("theme") not in ACCENT_THEMES:
         defaults["theme"] = "indigo"
+    if defaults.get("lang") not in I18N:
+        defaults["lang"] = "ru"
     return defaults
 
 
@@ -264,6 +476,11 @@ class AnimatedSwitch(QWidget):
         self._anim.setDuration(160)
         self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._anim.valueChanged.connect(self._on_val)
+
+    def set_lang(self, open_text: str, saved_text: str) -> None:
+        self.open_btn.setText(open_text)
+        if self.finished and self._ok:
+            self.status_lbl.setText(saved_text)
 
     def set_accent(self, accent: str) -> None:
         self._accent = accent
@@ -330,6 +547,10 @@ class SegmentedToggle(QWidget):
 
     def current_index(self) -> int:
         return self._index
+
+    def set_items(self, items: list[tuple[str, str]]) -> None:
+        self.items = list(items)
+        self.update()
 
     def set_index(self, idx: int, animate: bool = True) -> None:
         if idx == self._index or idx < 0 or idx >= len(self.items):
@@ -548,6 +769,11 @@ class RoundedSelect(QPushButton):
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         self.clicked.connect(self._open_popup)
 
+    def set_lang(self, open_text: str, saved_text: str) -> None:
+        self.open_btn.setText(open_text)
+        if self.finished and self._ok:
+            self.status_lbl.setText(saved_text)
+
     def set_accent(self, accent: str) -> None:
         self._accent = accent
 
@@ -618,6 +844,11 @@ class AnimatedProgressBar(QProgressBar):
         self._anim = QPropertyAnimation(self, b"value", self)
         self._anim.setDuration(180)
         self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+    def set_lang(self, open_text: str, saved_text: str) -> None:
+        self.open_btn.setText(open_text)
+        if self.finished and self._ok:
+            self.status_lbl.setText(saved_text)
 
     def set_accent(self, accent: str) -> None:
         self._accent = accent
@@ -800,12 +1031,17 @@ class DownloadWorker(QThread):
     progress_signal = pyqtSignal(int, str)
     done_signal = pyqtSignal(bool, str)
 
-    def __init__(self, target: str, mode: str, out_dir: str, embed_meta: bool = True):
+    def __init__(self, target: str, mode: str, out_dir: str, embed_meta: bool = True, lang: str = "ru"):
         super().__init__()
         self.target = target.strip()
         self.mode = mode
         self.out_dir = out_dir
         self.embed_meta = embed_meta
+        self.lang = lang if lang in I18N else "ru"
+
+    def _tr(self, key: str, **kw) -> str:
+        s = I18N[self.lang].get(key, key)
+        return s.format(**kw) if kw else s
 
     def run(self) -> None:
         os.makedirs(self.out_dir, exist_ok=True)
@@ -856,35 +1092,35 @@ class DownloadWorker(QThread):
                 dl = d.get("downloaded_bytes") or 0
                 if total > 0:
                     pct = max(4, min(98, int(dl * 100 / total)))
-                    self.progress_signal.emit(pct, f"Загрузка {pct}%")
+                    self.progress_signal.emit(pct, self._tr("dl_pct", pct=pct))
             elif st == "finished":
-                self.progress_signal.emit(98, "Обработка")
+                self.progress_signal.emit(98, self._tr("processing"))
 
         def on_pp(d: dict) -> None:
             if d.get("status") == "started":
-                self.progress_signal.emit(99, "Обработка")
+                self.progress_signal.emit(99, self._tr("processing"))
 
         opts["progress_hooks"] = [on_progress]
         opts["postprocessor_hooks"] = [on_pp]
 
-        self.log_signal.emit(f"> Загрузка [{self.mode}]: {target}")
-        self.progress_signal.emit(4, "Подготовка")
+        self.log_signal.emit(f"> Download [{self.mode}]: {target}")
+        self.progress_signal.emit(4, self._tr("prep"))
 
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
                 rc = ydl.download([target])
             if rc == 0:
-                self.progress_signal.emit(100, "Сохранено")
-                self.done_signal.emit(True, "Сохранено")
+                self.progress_signal.emit(100, self._tr("saved"))
+                self.done_signal.emit(True, self._tr("saved"))
             else:
-                self.done_signal.emit(False, f"Ошибка (код {rc})")
+                self.done_signal.emit(False, self._tr("err_code", rc=rc))
         except yt_dlp.utils.DownloadError as e:
-            msg = str(e).splitlines()[-1] if str(e) else "Ошибка загрузки"
+            msg = str(e).splitlines()[-1] if str(e) else self._tr("err_code", rc=1)
             self.log_signal.emit(f"ERR: {e}")
             self.done_signal.emit(False, msg[:48])
         except Exception as e:
             self.log_signal.emit(f"ERR: {e}")
-            self.done_signal.emit(False, f"Ошибка: {str(e)[:40]}")
+            self.done_signal.emit(False, self._tr("err_generic", err=str(e)[:40]))
 
 
 class SearchResultCard(QFrame):
@@ -892,11 +1128,12 @@ class SearchResultCard(QFrame):
 
     download_requested = pyqtSignal(dict)
 
-    def __init__(self, item: dict, quality_label: str, accent: str = "#5E6AD2", ink: str = "#FFFFFF"):
+    def __init__(self, item: dict, quality_label: str, accent: str = "#5E6AD2", ink: str = "#FFFFFF", dl_text: str = "Скачать", queued_text: str = "В очереди"):
         super().__init__()
         self.item = item
         self._accent = accent
         self._ink = ink
+        self._queued_text = queued_text
         self.setObjectName("taskCard")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
@@ -942,7 +1179,7 @@ class SearchResultCard(QFrame):
         self.qual_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.qual_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
 
-        self.dl_row_btn = QPushButton("Скачать")
+        self.dl_row_btn = QPushButton(dl_text)
         self.dl_row_btn.setObjectName("rowActionBtn")
         self.dl_row_btn.setFixedHeight(30)
         self.dl_row_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -959,14 +1196,18 @@ class SearchResultCard(QFrame):
         self._ink = ink
         self.dl_row_btn.setIcon(render_svg_icon("download", "#F2F3F5", 13))
 
+    def set_lang(self, dl_text: str, queued_text: str) -> None:
+        self._queued_text = queued_text
+        self.dl_row_btn.setText(dl_text if self.dl_row_btn.isEnabled() else queued_text)
+
     def _on_click(self) -> None:
-        self.dl_row_btn.setText("В очереди")
+        self.dl_row_btn.setText(self._queued_text)
         self.dl_row_btn.setEnabled(False)
         self.download_requested.emit(self.item)
 
 
 class DownloadTaskCard(QFrame):
-    def __init__(self, target: str, badge: str, source: str, out_dir: str, accent: str = "#5E6AD2"):
+    def __init__(self, target: str, badge: str, source: str, out_dir: str, accent: str = "#5E6AD2", queued_text: str = "В очереди", open_text: str = "Открыть папку"):
         super().__init__()
         self.out_dir = out_dir
         self._accent = accent
@@ -994,11 +1235,11 @@ class DownloadTaskCard(QFrame):
         self.title_lbl.setStyleSheet("font-size: 13px; font-weight: 600; color: #F2F3F5;")
         top.addWidget(self.title_lbl, 1)
 
-        self.status_lbl = QLabel("В очереди")
+        self.status_lbl = QLabel(queued_text)
         self.status_lbl.setStyleSheet("font-size: 12px; color: #8F95A3;")
         top.addWidget(self.status_lbl)
 
-        self.open_btn = QPushButton("Открыть папку")
+        self.open_btn = QPushButton(open_text)
         self.open_btn.setObjectName("ghostBtn")
         self.open_btn.setIcon(render_svg_icon("folder", "#8F95A3", 14))
         self.open_btn.setIconSize(QSize(14, 14))
@@ -1020,6 +1261,11 @@ class DownloadTaskCard(QFrame):
         self._reveal.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._reveal.finished.connect(lambda: self.setMaximumHeight(16777215))
         self._reveal.start()
+
+    def set_lang(self, open_text: str, saved_text: str) -> None:
+        self.open_btn.setText(open_text)
+        if self.finished and self._ok:
+            self.status_lbl.setText(saved_text)
 
     def set_accent(self, accent: str) -> None:
         self._accent = accent
@@ -1072,10 +1318,16 @@ class GrootDownloaderWindow(QMainWindow):
         self._init_ui()
         self._init_tray()
         self._apply_theme(self.settings["theme"], save=False)
+        self._apply_language(self.settings["lang"], save=False)
         self._bind_shortcuts()
 
         start_page = 0 if not self.settings.get("onboarded") else 1
         self.root_stack.setCurrentIndex(start_page)
+
+    def _tr(self, key: str, **kw) -> str:
+        lang = self.settings.get("lang", "ru")
+        s = I18N.get(lang, I18N["ru"]).get(key, key)
+        return s.format(**kw) if kw else s
 
     def _theme(self) -> dict:
         return ACCENT_THEMES.get(self.settings["theme"], ACCENT_THEMES["indigo"])
@@ -1106,12 +1358,12 @@ class GrootDownloaderWindow(QMainWindow):
 
         hero_txt = QVBoxLayout()
         hero_txt.setSpacing(2)
-        h_title = QLabel("Добро пожаловать в Groot Downloader")
-        h_title.setStyleSheet("font-size: 18px; font-weight: 700; color: #F2F3F5;")
-        h_sub = QLabel("Выберите стиль интерфейса и параметры по умолчанию")
-        h_sub.setStyleSheet("font-size: 13px; color: #8F95A3;")
-        hero_txt.addWidget(h_title)
-        hero_txt.addWidget(h_sub)
+        self.h_title = QLabel()
+        self.h_title.setStyleSheet("font-size: 18px; font-weight: 700; color: #F2F3F5;")
+        self.h_sub = QLabel()
+        self.h_sub.setStyleSheet("font-size: 13px; color: #8F95A3;")
+        hero_txt.addWidget(self.h_title)
+        hero_txt.addWidget(self.h_sub)
         hero.addLayout(hero_txt, 1)
         wl.addLayout(hero)
 
@@ -1120,18 +1372,38 @@ class GrootDownloaderWindow(QMainWindow):
         pref_card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         pl = QVBoxLayout(pref_card)
         pl.setContentsMargins(16, 16, 16, 16)
-        pl.setSpacing(14)
+        pl.setSpacing(12)
+
+        # Language row
+        row_lang = QHBoxLayout()
+        row_lang.setSpacing(12)
+        lang_lbl = QVBoxLayout()
+        lang_lbl.setSpacing(2)
+        self.lang_t = QLabel()
+        self.lang_t.setStyleSheet("font-size: 13px; font-weight: 600; color: #F2F3F5;")
+        self.lang_s = QLabel()
+        self.lang_s.setStyleSheet("font-size: 12px; color: #8F95A3;")
+        lang_lbl.addWidget(self.lang_t)
+        lang_lbl.addWidget(self.lang_s)
+        row_lang.addLayout(lang_lbl, 1)
+
+        self.lang_select = RoundedSelect()
+        self.lang_select.set_items(LANGUAGES, self.settings.get("lang", "ru"))
+        self.lang_select.changed.connect(lambda code: self._apply_language(code, save=True))
+        row_lang.addWidget(self.lang_select)
+        pl.addLayout(row_lang)
+        pl.addWidget(self._make_divider())
 
         row_acc = QHBoxLayout()
         row_acc.setSpacing(12)
         acc_lbl = QVBoxLayout()
         acc_lbl.setSpacing(2)
-        acc_t = QLabel("Акцентный цвет")
-        acc_t.setStyleSheet("font-size: 13px; font-weight: 600; color: #F2F3F5;")
-        acc_s = QLabel("Кнопка действия, индикатор прогресса и выделение")
-        acc_s.setStyleSheet("font-size: 12px; color: #8F95A3;")
-        acc_lbl.addWidget(acc_t)
-        acc_lbl.addWidget(acc_s)
+        self.acc_t = QLabel()
+        self.acc_t.setStyleSheet("font-size: 13px; font-weight: 600; color: #F2F3F5;")
+        self.acc_s = QLabel()
+        self.acc_s.setStyleSheet("font-size: 12px; color: #8F95A3;")
+        acc_lbl.addWidget(self.acc_t)
+        acc_lbl.addWidget(self.acc_s)
         row_acc.addLayout(acc_lbl, 1)
 
         swatch_row = QHBoxLayout()
@@ -1152,16 +1424,15 @@ class GrootDownloaderWindow(QMainWindow):
         row_q.setSpacing(12)
         q_lbl = QVBoxLayout()
         q_lbl.setSpacing(2)
-        qt = QLabel("Качество видео по умолчанию")
-        qt.setStyleSheet("font-size: 13px; font-weight: 600; color: #F2F3F5;")
-        qs = QLabel("От 360p и 480p до Full HD и 4K")
-        qs.setStyleSheet("font-size: 12px; color: #8F95A3;")
-        q_lbl.addWidget(qt)
-        q_lbl.addWidget(qs)
+        self.qt = QLabel()
+        self.qt.setStyleSheet("font-size: 13px; font-weight: 600; color: #F2F3F5;")
+        self.qs = QLabel()
+        self.qs.setStyleSheet("font-size: 12px; color: #8F95A3;")
+        q_lbl.addWidget(self.qt)
+        q_lbl.addWidget(self.qs)
         row_q.addLayout(q_lbl, 1)
 
         self.welcome_quality_sel = RoundedSelect()
-        self.welcome_quality_sel.set_items(VIDEO_QUALITIES, self.settings.get("default_quality", "1080"))
         self.welcome_quality_sel.changed.connect(self._on_default_quality_changed)
         row_q.addWidget(self.welcome_quality_sel)
         pl.addLayout(row_q)
@@ -1171,37 +1442,37 @@ class GrootDownloaderWindow(QMainWindow):
         row_dir.setSpacing(12)
         d_lbl = QVBoxLayout()
         d_lbl.setSpacing(2)
-        dt = QLabel("Папка сохранения")
-        dt.setStyleSheet("font-size: 13px; font-weight: 600; color: #F2F3F5;")
+        self.dt = QLabel()
+        self.dt.setStyleSheet("font-size: 13px; font-weight: 600; color: #F2F3F5;")
         self.welcome_dir_sub = QLabel(self.out_dir)
         self.welcome_dir_sub.setStyleSheet("font-size: 12px; color: #8F95A3;")
-        d_lbl.addWidget(dt)
+        d_lbl.addWidget(self.dt)
         d_lbl.addWidget(self.welcome_dir_sub)
         row_dir.addLayout(d_lbl, 1)
 
-        w_dir_btn = QPushButton("Выбрать")
-        w_dir_btn.setObjectName("pillBtn")
-        w_dir_btn.setFixedHeight(32)
-        w_dir_btn.setIcon(render_svg_icon("folder", "#8F95A3", 14))
-        w_dir_btn.setIconSize(QSize(14, 14))
-        w_dir_btn.clicked.connect(self.choose_dir)
-        row_dir.addWidget(w_dir_btn)
+        self.w_dir_btn = QPushButton()
+        self.w_dir_btn.setObjectName("pillBtn")
+        self.w_dir_btn.setFixedHeight(32)
+        self.w_dir_btn.setIcon(render_svg_icon("folder", "#8F95A3", 14))
+        self.w_dir_btn.setIconSize(QSize(14, 14))
+        self.w_dir_btn.clicked.connect(self.choose_dir)
+        row_dir.addWidget(self.w_dir_btn)
         pl.addLayout(row_dir)
         pl.addWidget(self._make_divider())
 
         row_tr = QHBoxLayout()
-        tr_t = QLabel("Сворачивать в системный трей при закрытии")
-        tr_t.setStyleSheet("font-size: 13px; font-weight: 500; color: #F2F3F5;")
-        row_tr.addWidget(tr_t, 1)
+        self.tr_t = QLabel()
+        self.tr_t.setStyleSheet("font-size: 13px; font-weight: 500; color: #F2F3F5;")
+        row_tr.addWidget(self.tr_t, 1)
         self.sw_tray = AnimatedSwitch(checked=bool(self.settings.get("minimize_to_tray", True)))
         self.sw_tray.toggled.connect(self._on_tray_pref_changed)
         row_tr.addWidget(self.sw_tray)
         pl.addLayout(row_tr)
 
         row_mt = QHBoxLayout()
-        mt_t = QLabel("Вшивать обложку и теги в аудиофайлы")
-        mt_t.setStyleSheet("font-size: 13px; font-weight: 500; color: #F2F3F5;")
-        row_mt.addWidget(mt_t, 1)
+        self.mt_t = QLabel()
+        self.mt_t.setStyleSheet("font-size: 13px; font-weight: 500; color: #F2F3F5;")
+        row_mt.addWidget(self.mt_t, 1)
         self.sw_meta = AnimatedSwitch(checked=bool(self.settings.get("embed_metadata", True)))
         self.sw_meta.toggled.connect(self._on_meta_pref_changed)
         row_mt.addWidget(self.sw_meta)
@@ -1212,7 +1483,7 @@ class GrootDownloaderWindow(QMainWindow):
 
         w_cta_row = QHBoxLayout()
         w_cta_row.addStretch(1)
-        self.start_btn = QPushButton("Начать работу")
+        self.start_btn = QPushButton()
         self.start_btn.setObjectName("primaryBtn")
         self.start_btn.setFixedHeight(40)
         self.start_btn.setIcon(render_svg_icon("arrow-right", "#FFFFFF", 15))
@@ -1291,7 +1562,6 @@ class GrootDownloaderWindow(QMainWindow):
 
         card_layout.addLayout(row2)
         root.addWidget(card)
-        self._refresh_modes()
 
         # View Switcher Bar (hidden until search or queue has items)
         self.view_bar = QHBoxLayout()
@@ -1345,15 +1615,15 @@ class GrootDownloaderWindow(QMainWindow):
         badge_icon.setPixmap(render_svg_icon("download", "#8F95A3", 22).pixmap(QSize(22, 22)))
         empty_l.addWidget(badge_icon, 0, Qt.AlignmentFlag.AlignCenter)
 
-        empty_title = QLabel("Готов к работе")
-        empty_title.setStyleSheet("font-size: 16px; font-weight: 600; color: #F2F3F5;")
-        empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        empty_l.addWidget(empty_title)
+        self.empty_title = QLabel()
+        self.empty_title.setStyleSheet("font-size: 16px; font-weight: 600; color: #F2F3F5;")
+        self.empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_l.addWidget(self.empty_title)
 
-        empty_sub = QLabel("Вставьте ссылку для скачивания или введите название для поиска")
-        empty_sub.setStyleSheet("font-size: 13px; color: #8F95A3;")
-        empty_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        empty_l.addWidget(empty_sub)
+        self.empty_sub = QLabel()
+        self.empty_sub.setStyleSheet("font-size: 13px; color: #8F95A3;")
+        self.empty_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_l.addWidget(self.empty_sub)
         self.center_stack.addWidget(empty_w)
 
         # Page 1: Search Results List
@@ -1629,6 +1899,7 @@ class GrootDownloaderWindow(QMainWindow):
 
         self.sw_tray.set_accent(accent)
         self.sw_meta.set_accent(accent)
+        self.lang_select.set_accent(accent)
         self.mode_select.set_accent(accent)
         self.welcome_quality_sel.set_accent(accent)
 
@@ -1647,14 +1918,79 @@ class GrootDownloaderWindow(QMainWindow):
         if hasattr(self, "tray"):
             self.tray.setIcon(self.icon)
 
+    def _apply_language(self, lang: str, save: bool = True) -> None:
+        if lang not in I18N:
+            lang = "ru"
+        self.settings["lang"] = lang
+        if save:
+            save_settings(self.settings)
+
+        self.h_title.setText(self._tr("welcome_title"))
+        self.h_sub.setText(self._tr("welcome_sub"))
+        self.lang_t.setText(self._tr("lang_title"))
+        self.lang_s.setText(self._tr("lang_sub"))
+        self.acc_t.setText(self._tr("accent_title"))
+        self.acc_s.setText(self._tr("accent_sub"))
+        self.qt.setText(self._tr("def_q_title"))
+        self.qs.setText(self._tr("def_q_sub"))
+        self.dt.setText(self._tr("dir_title"))
+        self.w_dir_btn.setText(self._tr("choose"))
+        self.tr_t.setText(self._tr("tray_pref"))
+        self.mt_t.setText(self._tr("meta_pref"))
+        self.start_btn.setText(self._tr("start_btn"))
+
+        for key, sw in self.theme_swatches.items():
+            sw.setToolTip(self._tr(f"theme_{key}"))
+
+        self.welcome_quality_sel.set_items(
+            get_video_qualities(lang),
+            self.settings.get("default_quality", "1080"),
+        )
+
+        self.url_input.setPlaceholderText(self._tr("input_ph"))
+        self.paste_btn.setToolTip(self._tr("paste_tip"))
+        self.dir_btn.setToolTip(self._tr("dir_tip", dir=self.out_dir))
+        self.seg_toggle.set_items([("video", self._tr("video")), ("audio", self._tr("audio"))])
+        self._refresh_modes()
+        self._update_primary_cta(self.url_input.text())
+
+        self.empty_title.setText(self._tr("empty_title"))
+        self.empty_sub.setText(self._tr("empty_sub"))
+        self.clear_btn.setText(self._tr("clear_done"))
+
+        if self.all_search_items:
+            self.tab_search_btn.setText(self._tr("tab_results_n", n=len(self.all_search_items)))
+        else:
+            self.tab_search_btn.setText(self._tr("tab_results"))
+
+        if self.cards:
+            self.tab_queue_btn.setText(self._tr("tab_queue_n", n=len(self.cards)))
+        else:
+            self.tab_queue_btn.setText(self._tr("tab_queue"))
+
+        for sc in self.search_cards:
+            sc.set_lang(self._tr("download"), self._tr("queued"))
+        for c in self.cards:
+            c.set_lang(self._tr("open_folder"), self._tr("saved"))
+
+        tray_on = bool(self.settings.get("minimize_to_tray", True))
+        self.tray_hint_lbl.setText(self._tr("tray_hint_on" if tray_on else "tray_hint_off"))
+        self.prefs_btn.setText(self._tr("back_dl" if self.root_stack.currentIndex() == 0 else "prefs"))
+        self.logs_btn.setText(self._tr("logs"))
+
+        if hasattr(self, "act_show"):
+            self.act_show.setText(self._tr("tray_open"))
+            self.act_paste.setText(self._tr("tray_paste"))
+            self.act_quit.setText(self._tr("tray_quit"))
+
     def _update_primary_cta(self, text: str) -> None:
         ink = self._theme()["ink"]
         clean = (text or "").strip()
         if not clean or URL_CHECK_RE.match(clean):
-            self.dl_btn.setText("Скачать")
+            self.dl_btn.setText(self._tr("download"))
             self.dl_btn.setIcon(render_svg_icon("download", ink, 15))
         else:
-            self.dl_btn.setText("Найти")
+            self.dl_btn.setText(self._tr("search"))
             self.dl_btn.setIcon(render_svg_icon("search", ink, 15))
 
     def _sync_search_quality_badges(self) -> None:
@@ -1666,13 +2002,13 @@ class GrootDownloaderWindow(QMainWindow):
         self.settings["default_quality"] = q_val
         save_settings(self.settings)
         if self.seg_toggle.current_index() == 0:
-            self.mode_select.set_items(VIDEO_QUALITIES, q_val)
+            self.mode_select.set_items(get_video_qualities(self.settings.get("lang", "ru")), q_val)
             self._sync_search_quality_badges()
 
     def _on_tray_pref_changed(self, val: bool) -> None:
         self.settings["minimize_to_tray"] = val
         save_settings(self.settings)
-        self.tray_hint_lbl.setText("Сворачивается в системный трей" if val else "Закрытие завершает приложение")
+        self.tray_hint_lbl.setText(self._tr("tray_hint_on" if val else "tray_hint_off"))
 
     def _on_meta_pref_changed(self, val: bool) -> None:
         self.settings["embed_metadata"] = val
@@ -1682,7 +2018,7 @@ class GrootDownloaderWindow(QMainWindow):
         self.settings["onboarded"] = True
         save_settings(self.settings)
         self.root_stack.setCurrentIndex(1)
-        self.prefs_btn.setText("Настройки")
+        self.prefs_btn.setText(self._tr("prefs"))
         self.logs_btn.setVisible(True)
 
     def _toggle_prefs_view(self) -> None:
@@ -1690,7 +2026,7 @@ class GrootDownloaderWindow(QMainWindow):
             self._finish_onboarding()
         else:
             self.root_stack.setCurrentIndex(0)
-            self.prefs_btn.setText("К загрузкам")
+            self.prefs_btn.setText(self._tr("back_dl"))
 
     def _switch_center_tab(self, idx: int) -> None:
         self.center_stack.setCurrentIndex(idx)
@@ -1702,7 +2038,7 @@ class GrootDownloaderWindow(QMainWindow):
     def _toggle_logs(self, checked: bool) -> None:
         if self.root_stack.currentIndex() == 0:
             self.root_stack.setCurrentIndex(1)
-            self.prefs_btn.setText("Настройки")
+            self.prefs_btn.setText(self._tr("prefs"))
         self._log_anim.stop()
         if checked:
             self.log_box.setVisible(True)
@@ -1718,26 +2054,40 @@ class GrootDownloaderWindow(QMainWindow):
             self.log_box.setVisible(False)
 
     def _refresh_modes(self) -> None:
+        lang = self.settings.get("lang", "ru")
         is_video = self.seg_toggle.current_index() == 0
         if is_video:
-            self.mode_select.set_items(VIDEO_QUALITIES, self.settings.get("default_quality", "1080"))
+            cur = self.mode_select.current_data()
+            v_items = get_video_qualities(lang)
+            sel = cur if any(val == cur for _, val, _ in v_items) else self.settings.get("default_quality", "1080")
+            self.mode_select.set_items(v_items, sel)
         else:
-            self.mode_select.set_items(AUDIO_QUALITIES, "mp3")
+            cur = self.mode_select.current_data()
+            a_items = get_audio_qualities(lang)
+            sel = cur if any(val == cur for _, val, _ in a_items) else "mp3"
+            self.mode_select.set_items(a_items, sel)
         self._rebuild_filter_pills(is_video)
         self._sync_search_quality_badges()
 
     def _rebuild_filter_pills(self, is_video: bool) -> None:
+        if not hasattr(self, "filter_layout"):
+            return
         for btn in self.filter_btns.values():
             self.filter_layout.removeWidget(btn)
             btn.deleteLater()
         self.filter_btns.clear()
-        self.source_filter = "Все"
-        keys = ("Все", "YouTube", "Shorts") if is_video else ("Все", "YouTube", "YT Music", "SoundCloud")
-        for src_key in keys:
-            fb = QPushButton(src_key)
+        self.source_filter = "__ALL__"
+        keys = (("__ALL__", self._tr("filter_all")), ("YouTube", "YouTube"), ("Shorts", "Shorts")) if is_video else (
+            ("__ALL__", self._tr("filter_all")),
+            ("YouTube", "YouTube"),
+            ("YT Music", "YT Music"),
+            ("SoundCloud", "SoundCloud"),
+        )
+        for src_key, label in keys:
+            fb = QPushButton(label)
             fb.setObjectName("filterPill")
             fb.setCheckable(True)
-            fb.setChecked(src_key == "Все")
+            fb.setChecked(src_key == "__ALL__")
             fb.clicked.connect(lambda _=False, s=src_key: self._set_source_filter(s))
             self.filter_btns[src_key] = fb
             self.filter_layout.addWidget(fb)
@@ -1747,19 +2097,19 @@ class GrootDownloaderWindow(QMainWindow):
         self.tray.setToolTip("Groot Downloader")
         menu = QMenu()
 
-        act_show = QAction("Открыть окно", self)
-        act_show.triggered.connect(self.show_window)
-        menu.addAction(act_show)
+        self.act_show = QAction(self._tr("tray_open"), self)
+        self.act_show.triggered.connect(self.show_window)
+        menu.addAction(self.act_show)
 
-        act_paste = QAction("Скачать из буфера", self)
-        act_paste.triggered.connect(self._paste_and_download)
-        menu.addAction(act_paste)
+        self.act_paste = QAction(self._tr("tray_paste"), self)
+        self.act_paste.triggered.connect(self._paste_and_download)
+        menu.addAction(self.act_paste)
 
         menu.addSeparator()
 
-        act_quit = QAction("Выход", self)
-        act_quit.triggered.connect(QApplication.quit)
-        menu.addAction(act_quit)
+        self.act_quit = QAction(self._tr("tray_quit"), self)
+        self.act_quit.triggered.connect(QApplication.quit)
+        menu.addAction(self.act_quit)
 
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(self._on_tray_activated)
@@ -1829,7 +2179,7 @@ class GrootDownloaderWindow(QMainWindow):
             self.hide()
             self.tray.showMessage(
                 "Groot Downloader",
-                "Приложение свёрнуто в трей",
+                self._tr("tray_hidden"),
                 QSystemTrayIcon.MessageIcon.Information,
                 1800,
             )
@@ -1837,14 +2187,14 @@ class GrootDownloaderWindow(QMainWindow):
             QApplication.quit()
 
     def choose_dir(self) -> None:
-        chosen = QFileDialog.getExistingDirectory(self, "Папка для сохранений", self.out_dir)
+        chosen = QFileDialog.getExistingDirectory(self, self._tr("dlg_dir"), self.out_dir)
         if chosen:
             self.out_dir = chosen
             self.settings["out_dir"] = chosen
             save_settings(self.settings)
             short_name = Path(self.out_dir).name or self.out_dir
             self.dir_btn.setText(short_name)
-            self.dir_btn.setToolTip(f"Папка сохранения: {self.out_dir}")
+            self.dir_btn.setToolTip(self._tr("dir_tip", dir=self.out_dir))
             self.welcome_dir_sub.setText(self.out_dir)
 
     def handle_submit(self) -> None:
@@ -1878,9 +2228,9 @@ class GrootDownloaderWindow(QMainWindow):
         is_video = self.seg_toggle.current_index() == 0
         self._rebuild_filter_pills(is_video)
         self.tab_search_btn.setVisible(True)
-        self.tab_search_btn.setText("Результаты поиска")
-        where = "YouTube" if is_video else "YouTube, YT Music и SoundCloud"
-        self.search_status_lbl.setText(f"Поиск «{query}» на {where}...")
+        self.tab_search_btn.setText(self._tr("tab_results"))
+        where = "YouTube" if is_video else "YouTube, YT Music, SoundCloud"
+        self.search_status_lbl.setText(self._tr("searching", q=query, where=where))
         self.search_status_lbl.setVisible(True)
         self.filter_wrap.setVisible(False)
         self._switch_center_tab(1)
@@ -1894,9 +2244,9 @@ class GrootDownloaderWindow(QMainWindow):
 
     def _on_search_results(self, query: str, items: list[dict]) -> None:
         self.all_search_items = items
-        self.tab_search_btn.setText(f"Результаты ({len(items)})")
+        self.tab_search_btn.setText(self._tr("tab_results_n", n=len(items)))
         if not items:
-            self.search_status_lbl.setText(f"По запросу «{query}» ничего не найдено")
+            self.search_status_lbl.setText(self._tr("not_found", q=query))
             self.search_status_lbl.setVisible(True)
             self.filter_wrap.setVisible(False)
             return
@@ -1922,11 +2272,18 @@ class GrootDownloaderWindow(QMainWindow):
         q_lbl = self.mode_select.current_tag()
         filtered = (
             self.all_search_items
-            if self.source_filter == "Все"
+            if self.source_filter == "__ALL__"
             else [x for x in self.all_search_items if x["source"] == self.source_filter]
         )
         for item in filtered:
-            sc = SearchResultCard(item, q_lbl, accent=t["accent"], ink=t["ink"])
+            sc = SearchResultCard(
+                item,
+                q_lbl,
+                accent=t["accent"],
+                ink=t["ink"],
+                dl_text=self._tr("download"),
+                queued_text=self._tr("queued"),
+            )
             sc.download_requested.connect(self._on_pick_search_result)
             self.search_cards.append(sc)
             self.search_layout.insertWidget(self.search_layout.count() - 1, sc)
@@ -1938,11 +2295,19 @@ class GrootDownloaderWindow(QMainWindow):
         mode = self.mode_select.current_data()
         badge = self.mode_select.current_tag()
         accent = self._theme()["accent"]
-        card = DownloadTaskCard(display_title, badge, source, self.out_dir, accent=accent)
+        card = DownloadTaskCard(
+            display_title,
+            badge,
+            source,
+            self.out_dir,
+            accent=accent,
+            queued_text=self._tr("queued"),
+            open_text=self._tr("open_folder"),
+        )
         self.cards.insert(0, card)
         self.queue_layout.insertWidget(0, card)
         self.tab_queue_btn.setVisible(True)
-        self.tab_queue_btn.setText(f"Очередь ({len(self.cards)})")
+        self.tab_queue_btn.setText(self._tr("tab_queue_n", n=len(self.cards)))
         if self.center_stack.currentIndex() == 0:
             self._switch_center_tab(2)
 
@@ -1956,7 +2321,8 @@ class GrootDownloaderWindow(QMainWindow):
             return
         target, mode, card = self.queue.popleft()
         embed_meta = bool(self.settings.get("embed_metadata", True))
-        self.worker = DownloadWorker(target, mode, self.out_dir, embed_meta=embed_meta)
+        lang = self.settings.get("lang", "ru")
+        self.worker = DownloadWorker(target, mode, self.out_dir, embed_meta=embed_meta, lang=lang)
         self.worker.log_signal.connect(self.log_box.append)
         self.worker.title_signal.connect(card.set_title)
         self.worker.progress_signal.connect(card.set_progress)
@@ -1980,7 +2346,7 @@ class GrootDownloaderWindow(QMainWindow):
             else:
                 keep.append(card)
         self.cards = keep
-        self.tab_queue_btn.setText(f"Очередь ({len(self.cards)})")
+        self.tab_queue_btn.setText(self._tr("tab_queue_n", n=len(self.cards)))
         self.clear_btn.setVisible(False)
         if not self.cards:
             self.tab_queue_btn.setVisible(False)
