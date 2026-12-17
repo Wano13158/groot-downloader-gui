@@ -5,9 +5,11 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
-import subprocess
+import shutil
 import sys
 from pathlib import Path
+
+import yt_dlp
 
 from PyQt6.QtCore import (
     QByteArray,
@@ -647,87 +649,129 @@ class AnimatedProgressBar(QProgressBar):
         p.end()
 
 
-def _run_ytdlp_search(prefix: str, source_name: str, limit: int = 6) -> list[dict]:
-    startupinfo = None
-    if sys.platform == "win32":
-        startupinfo = subprocess.STARTUPINFO()
-        startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+def _detect_js_runtimes() -> dict:
+    for rt in ("deno", "node", "bun", "qjs", "quickjs"):
+        if shutil.which(rt):
+            key = "quickjs" if rt == "qjs" else rt
+            return {key: {}}
+    return {}
 
-    if prefix.startswith("http"):
-        cmd = ["yt-dlp", "--flat-playlist", "--playlist-items", f"1:{limit}", "--dump-json", prefix]
-    else:
-        cmd = ["yt-dlp", "--flat-playlist", "--dump-json", prefix]
 
+def _ytdlp_base_opts() -> dict:
+    opts: dict = {
+        "quiet": True,
+        "no_warnings": False,
+        "nocolor": True,
+        "remote_components": ["ejs:github"],
+    }
+    jsr = _detect_js_runtimes()
+    if jsr:
+        opts["js_runtimes"] = jsr
+    return opts
+
+
+class _YtdlpLogger:
+    def __init__(self, emit_fn):
+        self.emit_fn = emit_fn
+
+    def debug(self, msg: str) -> None:
+        if msg and not msg.startswith("[debug] "):
+            self.emit_fn(msg)
+
+    def info(self, msg: str) -> None:
+        if msg:
+            self.emit_fn(msg)
+
+    def warning(self, msg: str) -> None:
+        if msg:
+            self.emit_fn(f"WARN: {msg}")
+
+    def error(self, msg: str) -> None:
+        if msg:
+            self.emit_fn(f"ERR: {msg}")
+
+
+def _run_ytdlp_search(target: str, source_name: str, limit: int = 6) -> list[dict]:
+    opts = _ytdlp_base_opts()
+    opts.update(
+        {
+            "extract_flat": "in_playlist",
+            "skip_download": True,
+            "ignoreerrors": True,
+            "playlist_items": f"1:{limit}",
+            "logger": _YtdlpLogger(lambda _m: None),
+        }
+    )
     try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=20,
-            startupinfo=startupinfo,
-        )
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(target, download=False)
     except Exception:
         return []
 
-    if proc.returncode != 0 or not proc.stdout:
+    if not isinstance(info, dict):
         return []
-
+    entries = info.get("entries") or []
     results: list[dict] = []
-    for raw_line in proc.stdout.splitlines():
-        raw_line = raw_line.strip()
-        if not raw_line:
+    for entry in entries:
+        if not isinstance(entry, dict):
             continue
-        try:
-            info = json.loads(raw_line)
-        except Exception:
+        if entry.get("ie_key") == "YoutubeTab":
             continue
-        if info.get("ie_key") == "YoutubeTab":
-            continue
-        t_url = info.get("webpage_url") or info.get("url")
-        if not t_url and info.get("id"):
-            t_url = f"https://www.youtube.com/watch?v={info['id']}"
+        t_url = entry.get("webpage_url") or entry.get("url")
+        if not t_url and entry.get("id"):
+            t_url = f"https://www.youtube.com/watch?v={entry['id']}"
         if not t_url or not str(t_url).startswith("http"):
             continue
-        title = (info.get("title") or "").strip()
+        title = (entry.get("title") or "").strip()
         if not title:
             continue
-        uploader = (info.get("uploader") or info.get("channel") or info.get("artist") or "").strip()
-        dur = fmt_duration(info.get("duration"))
+        uploader = (entry.get("uploader") or entry.get("channel") or entry.get("artist") or "").strip()
+        dur_sec = entry.get("duration") or 0
+        dur = fmt_duration(dur_sec)
+        src = source_name
+        if source_name == "YouTube" and (
+            "/shorts/" in str(t_url) or (dur_sec and 0 < float(dur_sec) <= 62)
+        ):
+            src = "Shorts" if target.startswith("ytsearch12:") else source_name
         results.append(
             {
                 "title": title,
                 "uploader": uploader or source_name,
                 "duration": dur,
-                "url": t_url,
-                "source": source_name,
+                "url": str(t_url),
+                "source": src,
             }
         )
     return results
 
 
 class SearchWorker(QThread):
-    """Searches YouTube, YouTube Music, and SoundCloud concurrently."""
+    """Searches video platforms (Video mode) or music platforms (Audio mode) concurrently."""
 
     results_ready = pyqtSignal(str, list)
     log_signal = pyqtSignal(str)
 
-    def __init__(self, query: str):
+    def __init__(self, query: str, is_video: bool = True):
         super().__init__()
         self.query = query.strip()
+        self.is_video = is_video
 
     def run(self) -> None:
-        self.log_signal.emit(f"> Поиск по платформам: {self.query}")
-        tasks = [
-            (f"ytsearch6:{self.query}", "YouTube", 6),
-            (f"https://music.youtube.com/search?q={self.query}", "YT Music", 6),
-            (f"scsearch6:{self.query}", "SoundCloud", 6),
-        ]
+        if self.is_video:
+            self.log_signal.emit(f"> Поиск видео на YouTube: {self.query}")
+            tasks = [(f"ytsearch12:{self.query}", "YouTube", 12)]
+        else:
+            self.log_signal.emit(f"> Поиск аудио (YouTube, YT Music, SoundCloud): {self.query}")
+            tasks = [
+                (f"ytsearch6:{self.query}", "YouTube", 6),
+                (f"https://music.youtube.com/search?q={self.query}", "YT Music", 6),
+                (f"scsearch6:{self.query}", "SoundCloud", 6),
+            ]
+
         all_items: list[dict] = []
         seen_urls: set[str] = set()
 
-        with ThreadPoolExecutor(max_workers=3) as pool:
+        with ThreadPoolExecutor(max_workers=len(tasks)) as pool:
             futs = [pool.submit(_run_ytdlp_search, p, s, lim) for p, s, lim in tasks]
             batches = []
             for fut in futs:
@@ -736,15 +780,12 @@ class SearchWorker(QThread):
                 except Exception:
                     batches.append([])
 
-        # Interleave results across platforms (YT, YT Music, SoundCloud)
         max_len = max((len(b) for b in batches), default=0)
         for i in range(max_len):
             for batch in batches:
                 if i < len(batch):
                     item = batch[i]
-                    u = item["url"]
-                    # Normalize music.youtube vs youtube watch url deduplication
-                    norm_u = u.replace("music.youtube.com/watch?v=", "youtube.com/watch?v=")
+                    norm_u = item["url"].replace("music.youtube.com/watch?v=", "youtube.com/watch?v=")
                     if norm_u not in seen_urls:
                         seen_urls.add(norm_u)
                         all_items.append(item)
@@ -768,78 +809,82 @@ class DownloadWorker(QThread):
 
     def run(self) -> None:
         os.makedirs(self.out_dir, exist_ok=True)
-        out_tmpl = os.path.join(self.out_dir, "%(title).100s.%(ext)s")
-
-        cmd = ["yt-dlp", "--newline", "--no-playlist", "-o", out_tmpl]
         target = self.target
         if not URL_CHECK_RE.match(target):
             target = f"ytsearch1:{target}"
 
-        meta_flags = ["--embed-thumbnail", "--add-metadata"] if self.embed_meta else []
+        opts = _ytdlp_base_opts()
+        opts.update(
+            {
+                "outtmpl": os.path.join(self.out_dir, "%(title).100s.%(ext)s"),
+                "noplaylist": True,
+                "logger": _YtdlpLogger(self.log_signal.emit),
+            }
+        )
 
-        if self.mode == "mp3":
-            cmd += ["-x", "--audio-format", "mp3", "--audio-quality", "0", *meta_flags]
-        elif self.mode == "flac":
-            cmd += ["-x", "--audio-format", "flac", "--audio-quality", "0", *meta_flags]
-        elif self.mode == "opus":
-            cmd += ["-f", "ba/b", *meta_flags]
+        if self.mode in ("mp3", "flac", "opus"):
+            opts["format"] = "bestaudio/best"
+            pps: list[dict] = []
+            if self.mode == "mp3":
+                pps.append({"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "0"})
+            elif self.mode == "flac":
+                pps.append({"key": "FFmpegExtractAudio", "preferredcodec": "flac", "preferredquality": "0"})
+            elif self.mode == "opus":
+                pps.append({"key": "FFmpegExtractAudio", "preferredcodec": "opus", "preferredquality": "0"})
+            if self.embed_meta:
+                opts["writethumbnail"] = True
+                pps.append({"key": "FFmpegMetadata"})
+                pps.append({"key": "EmbedThumbnail"})
+            if pps:
+                opts["postprocessors"] = pps
         elif self.mode in ("2160", "1440", "1080", "720", "480", "360"):
-            cmd += [
-                "-f",
-                f"bv*[height<={self.mode}][ext=mp4]+ba[ext=m4a]/b[height<={self.mode}]/b",
-                "--merge-output-format",
-                "mp4",
-            ]
+            opts["format"] = f"bv*[height<={self.mode}][ext=mp4]+ba[ext=m4a]/bv*[height<={self.mode}]+ba/b[height<={self.mode}]/b"
+            opts["merge_output_format"] = "mp4"
         else:  # best
-            cmd += ["-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b", "--merge-output-format", "mp4"]
+            opts["format"] = "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b[ext=mp4]/b"
+            opts["merge_output_format"] = "mp4"
 
-        cmd.append(target)
-        self.log_signal.emit(f"> {' '.join(cmd)}")
+        def on_progress(d: dict) -> None:
+            st = d.get("status")
+            fn = d.get("filename") or ""
+            if fn:
+                stem = re.sub(r"\.f\d+$", "", Path(fn).stem)
+                if stem:
+                    self.title_signal.emit(stem)
+            if st == "downloading":
+                total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+                dl = d.get("downloaded_bytes") or 0
+                if total > 0:
+                    pct = max(4, min(98, int(dl * 100 / total)))
+                    self.progress_signal.emit(pct, f"Загрузка {pct}%")
+            elif st == "finished":
+                self.progress_signal.emit(98, "Обработка")
+
+        def on_pp(d: dict) -> None:
+            if d.get("status") == "started":
+                self.progress_signal.emit(99, "Обработка")
+
+        opts["progress_hooks"] = [on_progress]
+        opts["postprocessor_hooks"] = [on_pp]
+
+        self.log_signal.emit(f"> Загрузка [{self.mode}]: {target}")
         self.progress_signal.emit(4, "Подготовка")
 
         try:
-            startupinfo = None
-            if sys.platform == "win32":
-                startupinfo = subprocess.STARTUPINFO()
-                startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-            proc = subprocess.Popen(
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                startupinfo=startupinfo,
-            )
-            assert proc.stdout is not None
-            for line in proc.stdout:
-                line = line.rstrip()
-                if not line:
-                    continue
-                self.log_signal.emit(line)
-                dm = DEST_RE.search(line)
-                if dm:
-                    raw_path = dm.group(1).strip().strip('"')
-                    stem = Path(raw_path).stem
-                    clean_stem = re.sub(r"\.f\d+$", "", stem)
-                    if clean_stem:
-                        self.title_signal.emit(clean_stem)
-                pm = PROGRESS_RE.search(line)
-                if pm:
-                    pct = max(4, min(98, int(float(pm.group(1)))))
-                    self.progress_signal.emit(pct, f"Загрузка {pct}%")
-                elif "[ExtractAudio]" in line or "[Merger]" in line:
-                    self.progress_signal.emit(99, "Обработка")
-            rc = proc.wait()
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                rc = ydl.download([target])
             if rc == 0:
                 self.progress_signal.emit(100, "Сохранено")
                 self.done_signal.emit(True, "Сохранено")
             else:
                 self.done_signal.emit(False, f"Ошибка (код {rc})")
-        except FileNotFoundError:
-            self.done_signal.emit(False, "Установите yt-dlp и ffmpeg")
+        except yt_dlp.utils.DownloadError as e:
+            msg = str(e).splitlines()[-1] if str(e) else "Ошибка загрузки"
+            self.log_signal.emit(f"ERR: {e}")
+            self.done_signal.emit(False, msg[:48])
         except Exception as e:
-            self.done_signal.emit(False, f"Ошибка: {e}")
+            self.log_signal.emit(f"ERR: {e}")
+            self.done_signal.emit(False, f"Ошибка: {str(e)[:40]}")
 
 
 class SearchResultCard(QFrame):
@@ -1268,19 +1313,11 @@ class GrootDownloaderWindow(QMainWindow):
 
         self.view_bar.addStretch(1)
 
-        # Source filter pills (only visible when viewing Search Results)
+        # Source filter pills (dynamically updated by Video vs Audio mode)
         self.filter_wrap = QWidget()
-        fw_l = QHBoxLayout(self.filter_wrap)
-        fw_l.setContentsMargins(0, 0, 0, 0)
-        fw_l.setSpacing(4)
-        for src_key in ("Все", "YouTube", "YT Music", "SoundCloud"):
-            fb = QPushButton(src_key)
-            fb.setObjectName("filterPill")
-            fb.setCheckable(True)
-            fb.setChecked(src_key == "Все")
-            fb.clicked.connect(lambda _=False, s=src_key: self._set_source_filter(s))
-            self.filter_btns[src_key] = fb
-            fw_l.addWidget(fb)
+        self.filter_layout = QHBoxLayout(self.filter_wrap)
+        self.filter_layout.setContentsMargins(0, 0, 0, 0)
+        self.filter_layout.setSpacing(4)
         self.filter_wrap.setVisible(False)
         self.view_bar.addWidget(self.filter_wrap)
 
@@ -1313,7 +1350,7 @@ class GrootDownloaderWindow(QMainWindow):
         empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         empty_l.addWidget(empty_title)
 
-        empty_sub = QLabel("Вставьте ссылку для скачивания или введите название, чтобы найти на YouTube и SoundCloud")
+        empty_sub = QLabel("Вставьте ссылку для скачивания или введите название для поиска")
         empty_sub.setStyleSheet("font-size: 13px; color: #8F95A3;")
         empty_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         empty_l.addWidget(empty_sub)
@@ -1681,11 +1718,29 @@ class GrootDownloaderWindow(QMainWindow):
             self.log_box.setVisible(False)
 
     def _refresh_modes(self) -> None:
-        if self.seg_toggle.current_index() == 0:
+        is_video = self.seg_toggle.current_index() == 0
+        if is_video:
             self.mode_select.set_items(VIDEO_QUALITIES, self.settings.get("default_quality", "1080"))
         else:
             self.mode_select.set_items(AUDIO_QUALITIES, "mp3")
+        self._rebuild_filter_pills(is_video)
         self._sync_search_quality_badges()
+
+    def _rebuild_filter_pills(self, is_video: bool) -> None:
+        for btn in self.filter_btns.values():
+            self.filter_layout.removeWidget(btn)
+            btn.deleteLater()
+        self.filter_btns.clear()
+        self.source_filter = "Все"
+        keys = ("Все", "YouTube", "Shorts") if is_video else ("Все", "YouTube", "YT Music", "SoundCloud")
+        for src_key in keys:
+            fb = QPushButton(src_key)
+            fb.setObjectName("filterPill")
+            fb.setCheckable(True)
+            fb.setChecked(src_key == "Все")
+            fb.clicked.connect(lambda _=False, s=src_key: self._set_source_filter(s))
+            self.filter_btns[src_key] = fb
+            self.filter_layout.addWidget(fb)
 
     def _init_tray(self) -> None:
         self.tray = QSystemTrayIcon(self)
@@ -1820,16 +1875,19 @@ class GrootDownloaderWindow(QMainWindow):
     def start_search(self, query: str) -> None:
         self._clear_search_widgets()
         self.all_search_items = []
+        is_video = self.seg_toggle.current_index() == 0
+        self._rebuild_filter_pills(is_video)
         self.tab_search_btn.setVisible(True)
         self.tab_search_btn.setText("Результаты поиска")
-        self.search_status_lbl.setText(f"Поиск «{query}» на YouTube, YT Music и SoundCloud...")
+        where = "YouTube" if is_video else "YouTube, YT Music и SoundCloud"
+        self.search_status_lbl.setText(f"Поиск «{query}» на {where}...")
         self.search_status_lbl.setVisible(True)
         self.filter_wrap.setVisible(False)
         self._switch_center_tab(1)
 
         if self.search_worker and self.search_worker.isRunning():
             self.search_worker.quit()
-        self.search_worker = SearchWorker(query)
+        self.search_worker = SearchWorker(query, is_video=is_video)
         self.search_worker.log_signal.connect(self.log_box.append)
         self.search_worker.results_ready.connect(self._on_search_results)
         self.search_worker.start()
