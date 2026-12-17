@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Groot Downloader GUI — cross-platform (Windows & Linux) system tray media & music downloader."""
 from collections import deque
+import json
 import os
 import re
 import subprocess
@@ -10,6 +11,7 @@ from pathlib import Path
 from PyQt6.QtCore import (
     QByteArray,
     QEasingCurve,
+    QPoint,
     QPointF,
     QPropertyAnimation,
     QRectF,
@@ -34,7 +36,6 @@ from PyQt6.QtGui import (
 from PyQt6.QtSvg import QSvgRenderer
 from PyQt6.QtWidgets import (
     QApplication,
-    QComboBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -56,7 +57,58 @@ from PyQt6.QtWidgets import (
 PROGRESS_RE = re.compile(r"\[download\]\s+(\d+(?:\.\d+)?)%")
 DEST_RE = re.compile(r"\[(?:download|ExtractAudio|Merger)\]\s+(?:Destination:|Merging formats into)\s+(.+)$")
 
-# Unified 1.5px stroke monochrome SVG icon library
+CONFIG_DIR = Path.home() / ".config" / "groot-downloader"
+CONFIG_FILE = CONFIG_DIR / "settings.json"
+
+ACCENT_THEMES = {
+    "indigo": {
+        "name": "Индиго",
+        "accent": "#5E6AD2",
+        "hover": "#6E79E0",
+        "pressed": "#4B56C0",
+        "ink": "#FFFFFF",
+    },
+    "emerald": {
+        "name": "Изумруд",
+        "accent": "#2EA043",
+        "hover": "#3FB950",
+        "pressed": "#238636",
+        "ink": "#FFFFFF",
+    },
+    "amber": {
+        "name": "Янтарь",
+        "accent": "#D97706",
+        "hover": "#F59E0B",
+        "pressed": "#B45309",
+        "ink": "#FFFFFF",
+    },
+    "mono": {
+        "name": "Графит",
+        "accent": "#E4E4E7",
+        "hover": "#FFFFFF",
+        "pressed": "#D4D4D8",
+        "ink": "#131417",
+    },
+}
+
+VIDEO_QUALITIES = [
+    ("Лучшее качество", "best", "Best"),
+    ("4K Ultra HD", "2160", "2160p"),
+    ("2K Quad HD", "1440", "1440p"),
+    ("Full HD", "1080", "1080p"),
+    ("HD Ready", "720", "720p"),
+    ("Standard", "480", "480p"),
+    ("Низкое", "360", "360p"),
+]
+
+AUDIO_QUALITIES = [
+    ("MP3 высокого качества", "mp3", "320k"),
+    ("FLAC без потерь", "flac", "Lossless"),
+    ("Поиск на YouTube", "yt_music", "MP3"),
+    ("Поиск на SoundCloud", "sc_music", "MP3"),
+]
+
+# Unified 1.75px stroke monochrome SVG icon set
 ICONS_SVG = {
     "download": (
         '<svg viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="1.75" '
@@ -94,6 +146,25 @@ ICONS_SVG = {
         'stroke-linecap="round" stroke-linejoin="round">'
         '<path d="m6 9 6 6 6-6"/></svg>'
     ),
+    "check": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2.2" '
+        'stroke-linecap="round" stroke-linejoin="round">'
+        '<polyline points="20 6 9 17 4 12"/></svg>'
+    ),
+    "sliders": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="1.75" '
+        'stroke-linecap="round" stroke-linejoin="round">'
+        '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>'
+        '<line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>'
+        '<line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>'
+        '<line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/>'
+        '<line x1="18" y1="16" x2="22" y2="16"/></svg>'
+    ),
+    "arrow-right": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="1.9" '
+        'stroke-linecap="round" stroke-linejoin="round">'
+        '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>'
+    ),
 }
 
 
@@ -113,18 +184,110 @@ def render_svg_icon(name: str, color: str = "#F2F3F5", size: int = 16) -> QIcon:
     return QIcon(pm)
 
 
-def make_tray_icon() -> QIcon:
+def make_tray_icon(accent_hex: str = "#5E6AD2", ink_hex: str = "#FFFFFF") -> QIcon:
     pm = QPixmap(64, 64)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.setBrush(QColor("#5E6AD2"))
+    p.setBrush(QColor(accent_hex))
     p.setPen(Qt.PenStyle.NoPen)
     p.drawRoundedRect(6, 6, 52, 52, 14, 14)
-    svg_bytes = QByteArray(ICONS_SVG["download"].format(color="#FFFFFF").encode("utf-8"))
+    svg_bytes = QByteArray(ICONS_SVG["download"].format(color=ink_hex).encode("utf-8"))
     QSvgRenderer(svg_bytes).render(p, QRectF(16, 16, 32, 32))
     p.end()
     return QIcon(pm)
+
+
+def load_settings() -> dict:
+    defaults = {
+        "onboarded": False,
+        "theme": "indigo",
+        "out_dir": str(Path.home() / "Downloads" / "GrootDownloader"),
+        "default_quality": "1080",
+        "minimize_to_tray": True,
+        "embed_metadata": True,
+    }
+    try:
+        if CONFIG_FILE.is_file():
+            data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                defaults.update(data)
+    except Exception:
+        pass
+    if defaults.get("theme") not in ACCENT_THEMES:
+        defaults["theme"] = "indigo"
+    return defaults
+
+
+def save_settings(cfg: dict) -> None:
+    try:
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        CONFIG_FILE.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+class AnimatedSwitch(QWidget):
+    """Smooth toggle switch with animated thumb."""
+
+    toggled = pyqtSignal(bool)
+
+    def __init__(self, checked: bool = True, accent: str = "#5E6AD2", parent=None):
+        super().__init__(parent)
+        self._checked = checked
+        self._accent = accent
+        self._pos = 1.0 if checked else 0.0
+        self.setFixedSize(40, 22)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        self._anim = QVariantAnimation(self)
+        self._anim.setDuration(160)
+        self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._anim.valueChanged.connect(self._on_val)
+
+    def is_checked(self) -> bool:
+        return self._checked
+
+    def set_accent(self, accent: str) -> None:
+        self._accent = accent
+        self.update()
+
+    def set_checked(self, val: bool, animate: bool = True) -> None:
+        if val == self._checked:
+            return
+        self._checked = val
+        self._anim.stop()
+        if animate:
+            self._anim.setStartValue(self._pos)
+            self._anim.setEndValue(1.0 if val else 0.0)
+            self._anim.start()
+        else:
+            self._pos = 1.0 if val else 0.0
+            self.update()
+        self.toggled.emit(val)
+
+    def _on_val(self, v) -> None:
+        self._pos = float(v)
+        self.update()
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.set_checked(not self._checked, animate=True)
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        track_color = QColor(self._accent) if self._checked else QColor("#252830")
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(track_color)
+        p.drawRoundedRect(QRectF(0, 0, self.width(), self.height()), 11, 11)
+
+        thumb_d = 16.0
+        thumb_x = 3.0 + self._pos * (self.width() - thumb_d - 6.0)
+        thumb_color = QColor("#131417") if (self._checked and self._accent.upper() == "#E4E4E7") else QColor("#FFFFFF")
+        p.setBrush(thumb_color)
+        p.drawEllipse(QRectF(thumb_x, 3.0, thumb_d, thumb_d))
+        p.end()
 
 
 class SegmentedToggle(QWidget):
@@ -190,7 +353,6 @@ class SegmentedToggle(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-        # Outer track
         p.setBrush(QColor("#131417"))
         p.setPen(QColor("#2C303A"))
         p.drawRoundedRect(QRectF(0.5, 0.5, self.width() - 1, self.height() - 1), 8, 8)
@@ -200,7 +362,6 @@ class SegmentedToggle(QWidget):
         seg_w = (self.width() - pad * 2) / max(1, n)
         seg_h = self.height() - pad * 2
 
-        # Sliding pill
         pill_x = pad + self._pill_pos * seg_w
         p.setBrush(QColor("#252830"))
         p.setPen(QColor("#363B47"))
@@ -217,11 +378,9 @@ class SegmentedToggle(QWidget):
             p.setPen(QColor(color))
 
             seg_rect = QRectF(pad + i * seg_w, pad, seg_w, seg_h)
-            icon = render_svg_icon(icon_name, color=color, size=14)
-            icon_pm = icon.pixmap(QSize(14, 14))
-            fm = p.fontMetrics()
-            text_w = fm.horizontalAdvance(label)
-            total_w = 14 + 6 + text_w
+            icon_pm = render_svg_icon(icon_name, color=color, size=14).pixmap(QSize(14, 14))
+            text_w = p.fontMetrics().horizontalAdvance(label)
+            total_w = 20 + text_w
             start_x = seg_rect.x() + (seg_rect.width() - total_w) / 2
             icon_y = seg_rect.y() + (seg_rect.height() - 14) / 2
             p.drawPixmap(QPointF(start_x, icon_y), icon_pm)
@@ -230,25 +389,217 @@ class SegmentedToggle(QWidget):
         p.end()
 
 
-class CleanComboBox(QComboBox):
-    """QComboBox with crisp vector chevron icon painted on the right."""
+class RoundedSelectPopup(QWidget):
+    """Custom frameless rounded floating dropdown menu (replaces native OS rectangular QComboBox popup)."""
+
+    selected = pyqtSignal(int)
+
+    def __init__(
+        self,
+        items: list[tuple[str, str, str]],
+        current_idx: int,
+        accent: str,
+        anchor_global: QPoint,
+        min_width: int = 232,
+        parent=None,
+    ):
+        super().__init__(parent)
+        self.setWindowFlags(
+            Qt.WindowType.Popup
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.NoDropShadowWindowHint
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+
+        card = QFrame()
+        card.setObjectName("roundedMenuCard")
+        card.setStyleSheet(f"""
+            QFrame#roundedMenuCard {{
+                background-color: #1B1D22;
+                border: 1px solid #2C303A;
+                border-radius: 12px;
+            }}
+            QPushButton#menuRow {{
+                background-color: transparent;
+                border: none;
+                border-radius: 8px;
+                padding: 7px 10px;
+                text-align: left;
+                color: #C4C9D4;
+                font-size: 12px;
+                font-weight: 500;
+            }}
+            QPushButton#menuRow:hover {{
+                background-color: #252830;
+                color: #F2F3F5;
+            }}
+            QPushButton#menuRow:pressed {{
+                background-color: #2E323C;
+            }}
+            QPushButton#menuRowActive {{
+                background-color: #252830;
+                border: none;
+                border-radius: 8px;
+                padding: 7px 10px;
+                text-align: left;
+                color: #F2F3F5;
+                font-size: 12px;
+                font-weight: 600;
+            }}
+        """)
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(6, 6, 6, 6)
+        card_layout.setSpacing(2)
+
+        for idx, (label, _data, badge) in enumerate(items):
+            is_cur = idx == current_idx
+            btn = QPushButton()
+            btn.setObjectName("menuRowActive" if is_cur else "menuRow")
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+
+            row_l = QHBoxLayout(btn)
+            row_l.setContentsMargins(8, 5, 8, 5)
+            row_l.setSpacing(8)
+
+            chk = QLabel()
+            chk.setFixedSize(14, 14)
+            if is_cur:
+                chk.setPixmap(render_svg_icon("check", accent, 14).pixmap(QSize(14, 14)))
+            row_l.addWidget(chk)
+
+            name_lbl = QLabel(label)
+            name_lbl.setStyleSheet(
+                f"color: {'#F2F3F5' if is_cur else '#C4C9D4'}; "
+                f"font-size: 12px; font-weight: {'600' if is_cur else '500'}; background: transparent;"
+            )
+            row_l.addWidget(name_lbl, 1)
+
+            if badge:
+                tag = QLabel(badge)
+                tag.setStyleSheet(
+                    "color: #8F95A3; background-color: #131417; border-radius: 4px; "
+                    "padding: 2px 6px; font-size: 10px; font-weight: 600;"
+                )
+                row_l.addWidget(tag)
+
+            btn.setFixedHeight(32)
+            btn.clicked.connect(lambda _=False, i=idx: self._pick(i))
+            card_layout.addWidget(btn)
+
+        outer.addWidget(card)
+        self.setMinimumWidth(min_width)
+        self.adjustSize()
+
+        # Keep inside screen bounds
+        end_pos = QPoint(anchor_global.x(), anchor_global.y() + 6)
+        start_pos = QPoint(end_pos.x(), end_pos.y() - 6)
+        self.move(start_pos)
+        self.setWindowOpacity(0.0)
+        self.show()
+
+        self._anim_op = QPropertyAnimation(self, b"windowOpacity", self)
+        self._anim_op.setDuration(140)
+        self._anim_op.setStartValue(0.0)
+        self._anim_op.setEndValue(1.0)
+        self._anim_op.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._anim_op.start()
+
+        self._anim_pos = QPropertyAnimation(self, b"pos", self)
+        self._anim_pos.setDuration(140)
+        self._anim_pos.setStartValue(start_pos)
+        self._anim_pos.setEndValue(end_pos)
+        self._anim_pos.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._anim_pos.start()
+
+    def _pick(self, idx: int) -> None:
+        self.selected.emit(idx)
+        self.close()
+
+
+class RoundedSelect(QPushButton):
+    """Compact rounded trigger button opening RoundedSelectPopup."""
+
+    changed = pyqtSignal(str)
+
+    def __init__(self, accent: str = "#5E6AD2", parent=None):
+        super().__init__(parent)
+        self._items: list[tuple[str, str, str]] = []
+        self._index = 0
+        self._accent = accent
+        self._popup: RoundedSelectPopup | None = None
+        self.setObjectName("selectBtn")
+        self.setFixedHeight(32)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        self.clicked.connect(self._open_popup)
+
+    def set_accent(self, accent: str) -> None:
+        self._accent = accent
+
+    def set_items(self, items: list[tuple[str, str, str]], select_data: str | None = None) -> None:
+        self._items = list(items)
+        self._index = 0
+        if select_data:
+            for i, (_lbl, val, _tag) in enumerate(self._items):
+                if val == select_data:
+                    self._index = i
+                    break
+        self._sync_label()
+
+    def current_data(self) -> str:
+        if 0 <= self._index < len(self._items):
+            return self._items[self._index][1]
+        return "best"
+
+    def current_tag(self) -> str:
+        if 0 <= self._index < len(self._items):
+            return self._items[self._index][2]
+        return "MP4"
+
+    def _sync_label(self) -> None:
+        if 0 <= self._index < len(self._items):
+            label, _val, tag = self._items[self._index]
+            self.setText(f"{label} ({tag})" if tag and tag not in label else label)
+        self.adjustSize()
+        self.setMinimumWidth(self.sizeHint().width() + 26)
+
+    def _open_popup(self) -> None:
+        if not self._items:
+            return
+        anchor = self.mapToGlobal(QPoint(0, self.height()))
+        self._popup = RoundedSelectPopup(
+            self._items,
+            self._index,
+            self._accent,
+            anchor,
+            min_width=max(236, self.width()),
+        )
+        self._popup.selected.connect(self._on_selected)
+
+    def _on_selected(self, idx: int) -> None:
+        self._index = idx
+        self._sync_label()
+        self.changed.emit(self.current_data())
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         pm = render_svg_icon("chevron", "#8F95A3", 13).pixmap(QSize(13, 13))
-        x = self.width() - 22
-        y = (self.height() - 13) / 2
-        p.drawPixmap(QPointF(x, y), pm)
+        p.drawPixmap(QPointF(self.width() - 21, (self.height() - 13) / 2), pm)
         p.end()
 
 
 class AnimatedProgressBar(QProgressBar):
     """Slim 6px progress bar with smooth OutCubic interpolation and crisp rounded track."""
 
-    def __init__(self, parent=None):
+    def __init__(self, accent: str = "#5E6AD2", parent=None):
         super().__init__(parent)
+        self._accent = accent
         self.setRange(0, 100)
         self.setValue(0)
         self.setFixedHeight(6)
@@ -256,6 +607,10 @@ class AnimatedProgressBar(QProgressBar):
         self._anim = QPropertyAnimation(self, b"value", self)
         self._anim.setDuration(180)
         self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+    def set_accent(self, accent: str) -> None:
+        self._accent = accent
+        self.update()
 
     def set_smooth_value(self, target: int) -> None:
         target = max(0, min(100, target))
@@ -278,7 +633,7 @@ class AnimatedProgressBar(QProgressBar):
         ratio = self.value() / 100.0
         if ratio > 0:
             fill_w = max(h, w * ratio)
-            p.setBrush(QColor("#5E6AD2"))
+            p.setBrush(QColor(self._accent))
             p.drawRoundedRect(QRectF(0, 0, min(w, fill_w), h), r, r)
         p.end()
 
@@ -289,11 +644,12 @@ class DownloadWorker(QThread):
     progress_signal = pyqtSignal(int, str)
     done_signal = pyqtSignal(bool, str)
 
-    def __init__(self, target: str, mode: str, out_dir: str):
+    def __init__(self, target: str, mode: str, out_dir: str, embed_meta: bool = True):
         super().__init__()
         self.target = target.strip()
         self.mode = mode
         self.out_dir = out_dir
+        self.embed_meta = embed_meta
 
     def run(self) -> None:
         os.makedirs(self.out_dir, exist_ok=True)
@@ -301,21 +657,29 @@ class DownloadWorker(QThread):
 
         cmd = ["yt-dlp", "--newline", "--no-playlist", "-o", out_tmpl]
         target = self.target
+        meta_flags = ["--embed-thumbnail", "--add-metadata"] if self.embed_meta else []
 
         if self.mode == "mp3":
-            cmd += ["-x", "--audio-format", "mp3", "--audio-quality", "0", "--embed-thumbnail", "--add-metadata"]
-        elif self.mode == "720":
-            cmd += ["-f", "bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720]/b", "--merge-output-format", "mp4"]
-        elif self.mode == "best":
-            cmd += ["-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b", "--merge-output-format", "mp4"]
+            cmd += ["-x", "--audio-format", "mp3", "--audio-quality", "0", *meta_flags]
+        elif self.mode == "flac":
+            cmd += ["-x", "--audio-format", "flac", "--audio-quality", "0", *meta_flags]
         elif self.mode == "yt_music":
-            cmd += ["-x", "--audio-format", "mp3", "--audio-quality", "0", "--embed-thumbnail", "--add-metadata"]
+            cmd += ["-x", "--audio-format", "mp3", "--audio-quality", "0", *meta_flags]
             if not target.startswith("http"):
                 target = f"ytsearch1:{target}"
         elif self.mode == "sc_music":
-            cmd += ["-x", "--audio-format", "mp3", "--audio-quality", "0", "--embed-thumbnail", "--add-metadata"]
+            cmd += ["-x", "--audio-format", "mp3", "--audio-quality", "0", *meta_flags]
             if not target.startswith("http"):
                 target = f"scsearch1:{target}"
+        elif self.mode in ("2160", "1440", "1080", "720", "480", "360"):
+            cmd += [
+                "-f",
+                f"bv*[height<={self.mode}][ext=mp4]+ba[ext=m4a]/b[height<={self.mode}]/b",
+                "--merge-output-format",
+                "mp4",
+            ]
+        else:  # best
+            cmd += ["-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b", "--merge-output-format", "mp4"]
 
         cmd.append(target)
         self.log_signal.emit(f"> {' '.join(cmd)}")
@@ -367,10 +731,12 @@ class DownloadWorker(QThread):
 
 
 class DownloadTaskCard(QFrame):
-    def __init__(self, target: str, badge: str, out_dir: str):
+    def __init__(self, target: str, badge: str, out_dir: str, accent: str = "#5E6AD2"):
         super().__init__()
         self.out_dir = out_dir
+        self._accent = accent
         self.finished = False
+        self._ok = False
         self.setObjectName("taskCard")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
@@ -403,10 +769,9 @@ class DownloadTaskCard(QFrame):
 
         layout.addLayout(top)
 
-        self.bar = AnimatedProgressBar()
+        self.bar = AnimatedProgressBar(accent=accent)
         layout.addWidget(self.bar)
 
-        # Smooth height reveal animation (reliable across all compositors & QScrollArea)
         target_h = max(66, self.sizeHint().height())
         self.setMaximumHeight(0)
         self._reveal = QPropertyAnimation(self, b"maximumHeight", self)
@@ -417,6 +782,12 @@ class DownloadTaskCard(QFrame):
         self._reveal.finished.connect(lambda: self.setMaximumHeight(16777215))
         self._reveal.start()
 
+    def set_accent(self, accent: str) -> None:
+        self._accent = accent
+        self.bar.set_accent(accent)
+        if self.finished and self._ok:
+            self.status_lbl.setStyleSheet(f"font-size: 12px; color: {accent}; font-weight: 600;")
+
     def set_title(self, title: str) -> None:
         self.title_lbl.setText(title)
 
@@ -426,10 +797,11 @@ class DownloadTaskCard(QFrame):
 
     def set_done(self, ok: bool, msg: str) -> None:
         self.finished = True
+        self._ok = ok
         self.bar.set_smooth_value(100 if ok else 0)
         self.status_lbl.setText(msg)
         if ok:
-            self.status_lbl.setStyleSheet("font-size: 12px; color: #5E6AD2; font-weight: 600;")
+            self.status_lbl.setStyleSheet(f"font-size: 12px; color: {self._accent}; font-weight: 600;")
             self.open_btn.setVisible(True)
         else:
             self.status_lbl.setStyleSheet("font-size: 12px; color: #E5534B; font-weight: 500;")
@@ -441,180 +813,193 @@ class DownloadTaskCard(QFrame):
 class GrootDownloaderWindow(QMainWindow):
     def __init__(self):
         super().__init__()
+        self.settings = load_settings()
         self.setWindowTitle("Groot Downloader")
         self.resize(760, 540)
         self.setMinimumSize(640, 460)
         self.setAcceptDrops(True)
-        self.icon = make_tray_icon()
-        self.setWindowIcon(self.icon)
 
-        self.out_dir = str(Path.home() / "Downloads" / "GrootDownloader")
+        self.out_dir = self.settings["out_dir"]
         self.queue: deque[tuple[str, str, DownloadTaskCard]] = deque()
         self.worker: DownloadWorker | None = None
         self.cards: list[DownloadTaskCard] = []
+        self.theme_swatches: dict[str, QPushButton] = {}
 
         self._init_ui()
         self._init_tray()
+        self._apply_theme(self.settings["theme"], save=False)
         self._bind_shortcuts()
 
-    def _init_ui(self) -> None:
-        self.setStyleSheet("""
-            QMainWindow, QWidget#rootWidget {
-                background-color: #131417;
-                color: #F2F3F5;
-                font-family: "Inter", "Segoe UI", system-ui, sans-serif;
-            }
-            QFrame#inputCard {
-                background-color: #1B1D22;
-                border: none;
-                border-radius: 12px;
-            }
-            QFrame#taskCard {
-                background-color: #1B1D22;
-                border-radius: 10px;
-                border: none;
-            }
-            QLabel#formatBadge {
-                background-color: #252830;
-                color: #C4C9D4;
-                border-radius: 4px;
-                padding: 2px 6px;
-                font-size: 11px;
-                font-weight: 600;
-            }
-            QLineEdit#urlInput {
-                background-color: #131417;
-                border: 1px solid #2C303A;
-                border-radius: 8px;
-                padding: 8px 12px;
-                color: #F2F3F5;
-                font-size: 13px;
-            }
-            QLineEdit#urlInput:focus {
-                border: 1px solid #5E6AD2;
-            }
-            QComboBox {
-                background-color: #252830;
-                border: none;
-                border-radius: 8px;
-                padding: 6px 28px 6px 12px;
-                color: #F2F3F5;
-                font-size: 12px;
-                font-weight: 500;
-                min-height: 20px;
-            }
-            QComboBox:hover { background-color: #2E323C; }
-            QComboBox::drop-down { border: none; width: 24px; }
-            QComboBox QAbstractItemView {
-                background-color: #1B1D22;
-                border: 1px solid #2C303A;
-                border-radius: 8px;
-                selection-background-color: #252830;
-                color: #F2F3F5;
-                padding: 4px;
-                outline: none;
-            }
-            QPushButton#primaryBtn {
-                background-color: #5E6AD2;
-                border: none;
-                border-radius: 8px;
-                padding: 0px 18px;
-                color: #FFFFFF;
-                font-weight: 600;
-                font-size: 13px;
-            }
-            QPushButton#primaryBtn:hover { background-color: #6E79E0; }
-            QPushButton#primaryBtn:pressed { background-color: #4B56C0; }
-            QPushButton#primaryBtn:disabled {
-                background-color: #252830;
-                color: #5A606E;
-            }
-            QPushButton#pillBtn {
-                background-color: #252830;
-                border: none;
-                border-radius: 16px;
-                padding: 6px 12px;
-                color: #C4C9D4;
-                font-size: 12px;
-                font-weight: 500;
-            }
-            QPushButton#pillBtn:hover { background-color: #2E323C; color: #F2F3F5; }
-            QPushButton#pillBtn:pressed { background-color: #131417; }
-            QPushButton#ghostBtn {
-                background-color: transparent;
-                border: none;
-                border-radius: 6px;
-                padding: 4px 10px;
-                color: #8F95A3;
-                font-size: 12px;
-                font-weight: 500;
-            }
-            QPushButton#ghostBtn:hover { background-color: #252830; color: #F2F3F5; }
-            QPushButton#ghostBtn:pressed { background-color: #1B1D22; }
-            QPushButton#ghostBtn:checked { background-color: #252830; color: #F2F3F5; }
-            QPushButton#iconBtn {
-                background-color: #252830;
-                border: none;
-                border-radius: 8px;
-                padding: 0px 10px;
-            }
-            QPushButton#iconBtn:hover { background-color: #2E323C; }
-            QPushButton#iconBtn:pressed { background-color: #131417; }
-            QProgressBar {
-                background-color: #252830;
-                border: none;
-                border-radius: 2px;
-                height: 4px;
-            }
-            QProgressBar::chunk {
-                background-color: #5E6AD2;
-                border-radius: 2px;
-            }
-            QScrollArea, QWidget#queueContainer, QWidget#queueViewport {
-                border: none;
-                background: transparent;
-            }
-            QScrollBar:vertical { background: transparent; width: 8px; margin: 0px; }
-            QScrollBar::handle:vertical { background: #2C303A; border-radius: 4px; min-height: 24px; }
-            QScrollBar::handle:vertical:hover { background: #3E4350; }
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
-            QTextEdit#logBox {
-                background-color: #1B1D22;
-                border: 1px solid #2C303A;
-                border-radius: 8px;
-                padding: 10px 12px;
-                color: #8F95A3;
-                font-family: "JetBrains Mono", "Consolas", monospace;
-                font-size: 11px;
-            }
-            QToolTip {
-                background-color: #252830;
-                color: #F2F3F5;
-                border: 1px solid #2C303A;
-                border-radius: 6px;
-                padding: 4px 8px;
-                font-size: 12px;
-            }
-            QMenu {
-                background-color: #1B1D22;
-                border: 1px solid #2C303A;
-                border-radius: 8px;
-                padding: 4px;
-                color: #F2F3F5;
-            }
-            QMenu::item { padding: 6px 16px; border-radius: 4px; }
-            QMenu::item:selected { background-color: #252830; }
-        """)
+        # Show Welcome & Customization view on first launch, or workspace directly otherwise
+        start_page = 0 if not self.settings.get("onboarded") else 1
+        self.root_stack.setCurrentIndex(start_page)
 
+    def _theme(self) -> dict:
+        return ACCENT_THEMES.get(self.settings["theme"], ACCENT_THEMES["indigo"])
+
+    def _init_ui(self) -> None:
         central = QWidget()
         central.setObjectName("rootWidget")
-        root = QVBoxLayout(central)
-        root.setContentsMargins(24, 24, 24, 16)
+        outer = QVBoxLayout(central)
+        outer.setContentsMargins(24, 24, 24, 16)
+        outer.setSpacing(16)
+
+        self.root_stack = QStackedWidget()
+
+        # ==========================================================
+        # PAGE 0: WELCOME & CUSTOMIZATION SCREEN
+        # ==========================================================
+        welcome_page = QWidget()
+        wl = QVBoxLayout(welcome_page)
+        wl.setContentsMargins(0, 0, 0, 0)
+        wl.setSpacing(16)
+
+        hero = QHBoxLayout()
+        hero.setSpacing(14)
+        self.hero_badge = QLabel()
+        self.hero_badge.setFixedSize(44, 44)
+        self.hero_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        hero.addWidget(self.hero_badge)
+
+        hero_txt = QVBoxLayout()
+        hero_txt.setSpacing(2)
+        h_title = QLabel("Добро пожаловать в Groot Downloader")
+        h_title.setStyleSheet("font-size: 18px; font-weight: 700; color: #F2F3F5;")
+        h_sub = QLabel("Выберите стиль интерфейса и параметры по умолчанию")
+        h_sub.setStyleSheet("font-size: 13px; color: #8F95A3;")
+        hero_txt.addWidget(h_title)
+        hero_txt.addWidget(h_sub)
+        hero.addLayout(hero_txt, 1)
+        wl.addLayout(hero)
+
+        # Customization surface card
+        pref_card = QFrame()
+        pref_card.setObjectName("surfaceCard")
+        pref_card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        pl = QVBoxLayout(pref_card)
+        pl.setContentsMargins(16, 16, 16, 16)
+        pl.setSpacing(14)
+
+        # Row 1: Accent color picker
+        row_acc = QHBoxLayout()
+        row_acc.setSpacing(12)
+        acc_lbl = QVBoxLayout()
+        acc_lbl.setSpacing(2)
+        acc_t = QLabel("Акцентный цвет")
+        acc_t.setStyleSheet("font-size: 13px; font-weight: 600; color: #F2F3F5;")
+        acc_s = QLabel("Кнопка действия, индикатор прогресса и выделение")
+        acc_s.setStyleSheet("font-size: 12px; color: #8F95A3;")
+        acc_lbl.addWidget(acc_t)
+        acc_lbl.addWidget(acc_s)
+        row_acc.addLayout(acc_lbl, 1)
+
+        swatch_row = QHBoxLayout()
+        swatch_row.setSpacing(8)
+        for key, info in ACCENT_THEMES.items():
+            sw = QPushButton()
+            sw.setFixedSize(28, 28)
+            sw.setCursor(Qt.CursorShape.PointingHandCursor)
+            sw.setToolTip(info["name"])
+            sw.clicked.connect(lambda _=False, k=key: self._apply_theme(k, save=True))
+            self.theme_swatches[key] = sw
+            swatch_row.addWidget(sw)
+        row_acc.addLayout(swatch_row)
+        pl.addLayout(row_acc)
+
+        # Divider
+        pl.addWidget(self._make_divider())
+
+        # Row 2: Default quality
+        row_q = QHBoxLayout()
+        row_q.setSpacing(12)
+        q_lbl = QVBoxLayout()
+        q_lbl.setSpacing(2)
+        qt = QLabel("Качество видео по умолчанию")
+        qt.setStyleSheet("font-size: 13px; font-weight: 600; color: #F2F3F5;")
+        qs = QLabel("От 360p и 480p до Full HD и 4K")
+        qs.setStyleSheet("font-size: 12px; color: #8F95A3;")
+        q_lbl.addWidget(qt)
+        q_lbl.addWidget(qs)
+        row_q.addLayout(q_lbl, 1)
+
+        self.welcome_quality_sel = RoundedSelect()
+        self.welcome_quality_sel.set_items(VIDEO_QUALITIES, self.settings.get("default_quality", "1080"))
+        self.welcome_quality_sel.changed.connect(self._on_default_quality_changed)
+        row_q.addWidget(self.welcome_quality_sel)
+        pl.addLayout(row_q)
+
+        pl.addWidget(self._make_divider())
+
+        # Row 3: Save folder
+        row_dir = QHBoxLayout()
+        row_dir.setSpacing(12)
+        d_lbl = QVBoxLayout()
+        d_lbl.setSpacing(2)
+        dt = QLabel("Папка сохранения")
+        dt.setStyleSheet("font-size: 13px; font-weight: 600; color: #F2F3F5;")
+        self.welcome_dir_sub = QLabel(self.out_dir)
+        self.welcome_dir_sub.setStyleSheet("font-size: 12px; color: #8F95A3;")
+        d_lbl.addWidget(dt)
+        d_lbl.addWidget(self.welcome_dir_sub)
+        row_dir.addLayout(d_lbl, 1)
+
+        w_dir_btn = QPushButton("Выбрать")
+        w_dir_btn.setObjectName("pillBtn")
+        w_dir_btn.setFixedHeight(32)
+        w_dir_btn.setIcon(render_svg_icon("folder", "#8F95A3", 14))
+        w_dir_btn.setIconSize(QSize(14, 14))
+        w_dir_btn.clicked.connect(self.choose_dir)
+        row_dir.addWidget(w_dir_btn)
+        pl.addLayout(row_dir)
+
+        pl.addWidget(self._make_divider())
+
+        # Row 4: Switches (Tray + Metadata)
+        row_tr = QHBoxLayout()
+        tr_t = QLabel("Сворачивать в системный трей при закрытии")
+        tr_t.setStyleSheet("font-size: 13px; font-weight: 500; color: #F2F3F5;")
+        row_tr.addWidget(tr_t, 1)
+        self.sw_tray = AnimatedSwitch(checked=bool(self.settings.get("minimize_to_tray", True)))
+        self.sw_tray.toggled.connect(self._on_tray_pref_changed)
+        row_tr.addWidget(self.sw_tray)
+        pl.addLayout(row_tr)
+
+        row_mt = QHBoxLayout()
+        mt_t = QLabel("Вшивать обложку и теги в аудиофайлы")
+        mt_t.setStyleSheet("font-size: 13px; font-weight: 500; color: #F2F3F5;")
+        row_mt.addWidget(mt_t, 1)
+        self.sw_meta = AnimatedSwitch(checked=bool(self.settings.get("embed_metadata", True)))
+        self.sw_meta.toggled.connect(self._on_meta_pref_changed)
+        row_mt.addWidget(self.sw_meta)
+        pl.addLayout(row_mt)
+
+        wl.addWidget(pref_card)
+        wl.addStretch(1)
+
+        w_cta_row = QHBoxLayout()
+        w_cta_row.addStretch(1)
+        self.start_btn = QPushButton("Начать работу")
+        self.start_btn.setObjectName("primaryBtn")
+        self.start_btn.setFixedHeight(40)
+        self.start_btn.setIcon(render_svg_icon("arrow-right", "#FFFFFF", 15))
+        self.start_btn.setIconSize(QSize(15, 15))
+        self.start_btn.clicked.connect(self._finish_onboarding)
+        w_cta_row.addWidget(self.start_btn)
+        wl.addLayout(w_cta_row)
+
+        self.root_stack.addWidget(welcome_page)
+
+        # ==========================================================
+        # PAGE 1: MAIN DOWNLOADER WORKSPACE
+        # ==========================================================
+        main_page = QWidget()
+        root = QVBoxLayout(main_page)
+        root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(16)
 
-        # --- Top Input Deck ---
         card = QFrame()
-        card.setObjectName("inputCard")
+        card.setObjectName("surfaceCard")
+        card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         card_layout = QVBoxLayout(card)
         card_layout.setContentsMargins(16, 16, 16, 16)
         card_layout.setSpacing(12)
@@ -654,15 +1039,12 @@ class GrootDownloaderWindow(QMainWindow):
         self.seg_toggle.changed.connect(lambda _idx: self._refresh_modes())
         row2.addWidget(self.seg_toggle)
 
-        self.mode_combo = CleanComboBox()
-        self.mode_combo.setFixedHeight(32)
-        self.mode_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        self.mode_combo.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        row2.addWidget(self.mode_combo)
+        self.mode_select = RoundedSelect()
+        row2.addWidget(self.mode_select)
 
         row2.addStretch(1)
 
-        self.dir_btn = QPushButton(Path(self.out_dir).name)
+        self.dir_btn = QPushButton(Path(self.out_dir).name or self.out_dir)
         self.dir_btn.setObjectName("pillBtn")
         self.dir_btn.setFixedHeight(32)
         self.dir_btn.setIcon(render_svg_icon("folder", "#8F95A3", 14))
@@ -675,7 +1057,7 @@ class GrootDownloaderWindow(QMainWindow):
         root.addWidget(card)
         self._refresh_modes()
 
-        # --- Center: Empty State / Queue ---
+        # Center: Empty State / Queue
         self.center_stack = QStackedWidget()
 
         empty_w = QWidget()
@@ -735,7 +1117,7 @@ class GrootDownloaderWindow(QMainWindow):
         self.center_stack.addWidget(queue_page)
         root.addWidget(self.center_stack, 1)
 
-        # --- Smooth Collapsible Log Drawer ---
+        # Collapsible Log Drawer
         self.log_box = QTextEdit()
         self.log_box.setObjectName("logBox")
         self.log_box.setReadOnly(True)
@@ -748,13 +1130,23 @@ class GrootDownloaderWindow(QMainWindow):
         self._log_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._log_anim.finished.connect(self._on_log_anim_done)
 
-        # --- Thin Footer ---
+        self.root_stack.addWidget(main_page)
+        outer.addWidget(self.root_stack, 1)
+
+        # --- Thin Shared Footer ---
         footer = QHBoxLayout()
         footer.setSpacing(8)
-        tray_hint = QLabel("Сворачивается в системный трей")
-        tray_hint.setStyleSheet("font-size: 12px; color: #5A606E;")
-        footer.addWidget(tray_hint)
+        self.tray_hint_lbl = QLabel("Сворачивается в системный трей")
+        self.tray_hint_lbl.setStyleSheet("font-size: 12px; color: #5A606E;")
+        footer.addWidget(self.tray_hint_lbl)
         footer.addStretch(1)
+
+        self.prefs_btn = QPushButton("Настройки")
+        self.prefs_btn.setObjectName("ghostBtn")
+        self.prefs_btn.setIcon(render_svg_icon("sliders", "#8F95A3", 13))
+        self.prefs_btn.setIconSize(QSize(13, 13))
+        self.prefs_btn.clicked.connect(self._toggle_prefs_view)
+        footer.addWidget(self.prefs_btn)
 
         self.logs_btn = QPushButton("Логи")
         self.logs_btn.setObjectName("ghostBtn")
@@ -763,11 +1155,211 @@ class GrootDownloaderWindow(QMainWindow):
         self.logs_btn.setIconSize(QSize(13, 13))
         self.logs_btn.toggled.connect(self._toggle_logs)
         footer.addWidget(self.logs_btn)
-        root.addLayout(footer)
+        outer.addLayout(footer)
 
         self.setCentralWidget(central)
 
+    def _make_divider(self) -> QFrame:
+        line = QFrame()
+        line.setFixedHeight(1)
+        line.setStyleSheet("background-color: #262932;")
+        return line
+
+    def _apply_theme(self, theme_key: str, save: bool = True) -> None:
+        if theme_key not in ACCENT_THEMES:
+            theme_key = "indigo"
+        self.settings["theme"] = theme_key
+        if save:
+            save_settings(self.settings)
+
+        t = ACCENT_THEMES[theme_key]
+        accent, hover, pressed, ink = t["accent"], t["hover"], t["pressed"], t["ink"]
+
+        self.setStyleSheet(f"""
+            QMainWindow, QWidget#rootWidget {{
+                background-color: #131417;
+                color: #F2F3F5;
+                font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+            }}
+            QFrame#surfaceCard {{
+                background-color: #1B1D22;
+                border: none;
+                border-radius: 12px;
+            }}
+            QFrame#taskCard {{
+                background-color: #1B1D22;
+                border-radius: 10px;
+                border: none;
+            }}
+            QLabel#formatBadge {{
+                background-color: #252830;
+                color: #C4C9D4;
+                border-radius: 4px;
+                padding: 2px 6px;
+                font-size: 11px;
+                font-weight: 600;
+            }}
+            QLineEdit#urlInput {{
+                background-color: #131417;
+                border: 1px solid #2C303A;
+                border-radius: 8px;
+                padding: 8px 12px;
+                color: #F2F3F5;
+                font-size: 13px;
+            }}
+            QLineEdit#urlInput:focus {{
+                border: 1px solid {accent};
+            }}
+            QPushButton#selectBtn {{
+                background-color: #252830;
+                border: none;
+                border-radius: 8px;
+                padding: 0px 28px 0px 12px;
+                color: #F2F3F5;
+                font-size: 12px;
+                font-weight: 500;
+                text-align: left;
+            }}
+            QPushButton#selectBtn:hover {{ background-color: #2E323C; }}
+            QPushButton#selectBtn:pressed {{ background-color: #1B1D22; }}
+            QPushButton#primaryBtn {{
+                background-color: {accent};
+                border: none;
+                border-radius: 8px;
+                padding: 0px 18px;
+                color: {ink};
+                font-weight: 600;
+                font-size: 13px;
+            }}
+            QPushButton#primaryBtn:hover {{ background-color: {hover}; }}
+            QPushButton#primaryBtn:pressed {{ background-color: {pressed}; }}
+            QPushButton#primaryBtn:disabled {{
+                background-color: #252830;
+                color: #5A606E;
+            }}
+            QPushButton#pillBtn {{
+                background-color: #252830;
+                border: none;
+                border-radius: 16px;
+                padding: 6px 12px;
+                color: #C4C9D4;
+                font-size: 12px;
+                font-weight: 500;
+            }}
+            QPushButton#pillBtn:hover {{ background-color: #2E323C; color: #F2F3F5; }}
+            QPushButton#pillBtn:pressed {{ background-color: #131417; }}
+            QPushButton#ghostBtn {{
+                background-color: transparent;
+                border: none;
+                border-radius: 6px;
+                padding: 4px 10px;
+                color: #8F95A3;
+                font-size: 12px;
+                font-weight: 500;
+            }}
+            QPushButton#ghostBtn:hover {{ background-color: #252830; color: #F2F3F5; }}
+            QPushButton#ghostBtn:pressed {{ background-color: #1B1D22; }}
+            QPushButton#ghostBtn:checked {{ background-color: #252830; color: #F2F3F5; }}
+            QPushButton#iconBtn {{
+                background-color: #252830;
+                border: none;
+                border-radius: 8px;
+                padding: 0px 10px;
+            }}
+            QPushButton#iconBtn:hover {{ background-color: #2E323C; }}
+            QPushButton#iconBtn:pressed {{ background-color: #131417; }}
+            QScrollArea, QWidget#queueContainer, QWidget#queueViewport {{
+                border: none;
+                background: transparent;
+            }}
+            QScrollBar:vertical {{ background: transparent; width: 8px; margin: 0px; }}
+            QScrollBar::handle:vertical {{ background: #2C303A; border-radius: 4px; min-height: 24px; }}
+            QScrollBar::handle:vertical:hover {{ background: #3E4350; }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; }}
+            QTextEdit#logBox {{
+                background-color: #1B1D22;
+                border: 1px solid #2C303A;
+                border-radius: 8px;
+                padding: 10px 12px;
+                color: #8F95A3;
+                font-family: "JetBrains Mono", "Consolas", monospace;
+                font-size: 11px;
+            }}
+            QToolTip {{
+                background-color: #252830;
+                color: #F2F3F5;
+                border: 1px solid #2C303A;
+                border-radius: 6px;
+                padding: 4px 8px;
+                font-size: 12px;
+            }}
+            QMenu {{
+                background-color: #1B1D22;
+                border: 1px solid #2C303A;
+                border-radius: 10px;
+                padding: 6px;
+                color: #F2F3F5;
+            }}
+            QMenu::item {{ padding: 6px 16px; border-radius: 6px; }}
+            QMenu::item:selected {{ background-color: #252830; }}
+        """)
+
+        self.hero_badge.setStyleSheet(f"background-color: {accent}; border-radius: 12px;")
+        self.hero_badge.setPixmap(render_svg_icon("download", ink, 22).pixmap(QSize(22, 22)))
+        self.dl_btn.setIcon(render_svg_icon("download", ink, 15))
+        self.start_btn.setIcon(render_svg_icon("arrow-right", ink, 15))
+
+        self.sw_tray.set_accent(accent)
+        self.sw_meta.set_accent(accent)
+        self.mode_select.set_accent(accent)
+        self.welcome_quality_sel.set_accent(accent)
+
+        for key, sw in self.theme_swatches.items():
+            sw_color = ACCENT_THEMES[key]["accent"]
+            ring = "border: 2px solid #F2F3F5;" if key == theme_key else "border: 2px solid transparent;"
+            sw.setStyleSheet(f"background-color: {sw_color}; border-radius: 14px; {ring}")
+
+        for card in self.cards:
+            card.set_accent(accent)
+
+        self.icon = make_tray_icon(accent, ink)
+        self.setWindowIcon(self.icon)
+        if hasattr(self, "tray"):
+            self.tray.setIcon(self.icon)
+
+    def _on_default_quality_changed(self, q_val: str) -> None:
+        self.settings["default_quality"] = q_val
+        save_settings(self.settings)
+        if self.seg_toggle.current_index() == 0:
+            self.mode_select.set_items(VIDEO_QUALITIES, q_val)
+
+    def _on_tray_pref_changed(self, val: bool) -> None:
+        self.settings["minimize_to_tray"] = val
+        save_settings(self.settings)
+        self.tray_hint_lbl.setText("Сворачивается в системный трей" if val else "Закрытие завершает приложение")
+
+    def _on_meta_pref_changed(self, val: bool) -> None:
+        self.settings["embed_metadata"] = val
+        save_settings(self.settings)
+
+    def _finish_onboarding(self) -> None:
+        self.settings["onboarded"] = True
+        save_settings(self.settings)
+        self.root_stack.setCurrentIndex(1)
+        self.prefs_btn.setText("Настройки")
+        self.logs_btn.setVisible(True)
+
+    def _toggle_prefs_view(self) -> None:
+        if self.root_stack.currentIndex() == 0:
+            self._finish_onboarding()
+        else:
+            self.root_stack.setCurrentIndex(0)
+            self.prefs_btn.setText("К загрузкам")
+
     def _toggle_logs(self, checked: bool) -> None:
+        if self.root_stack.currentIndex() == 0:
+            self.root_stack.setCurrentIndex(1)
+            self.prefs_btn.setText("Настройки")
         self._log_anim.stop()
         if checked:
             self.log_box.setVisible(True)
@@ -783,18 +1375,13 @@ class GrootDownloaderWindow(QMainWindow):
             self.log_box.setVisible(False)
 
     def _refresh_modes(self) -> None:
-        self.mode_combo.clear()
         if self.seg_toggle.current_index() == 0:
-            self.mode_combo.addItem("Best MP4", "best")
-            self.mode_combo.addItem("720p MP4", "720")
+            self.mode_select.set_items(VIDEO_QUALITIES, self.settings.get("default_quality", "1080"))
         else:
-            self.mode_combo.addItem("MP3", "mp3")
-            self.mode_combo.addItem("YouTube MP3", "yt_music")
-            self.mode_combo.addItem("SoundCloud MP3", "sc_music")
-        self.mode_combo.adjustSize()
+            self.mode_select.set_items(AUDIO_QUALITIES, "mp3")
 
     def _init_tray(self) -> None:
-        self.tray = QSystemTrayIcon(self.icon, self)
+        self.tray = QSystemTrayIcon(self)
         self.tray.setToolTip("Groot Downloader")
         menu = QMenu()
 
@@ -821,9 +1408,9 @@ class GrootDownloaderWindow(QMainWindow):
         sc.activated.connect(self._on_global_paste)
 
     def _on_global_paste(self) -> None:
-        if not self.url_input.hasFocus():
+        if self.root_stack.currentIndex() == 1 and not self.url_input.hasFocus():
             self._paste_from_clipboard()
-        else:
+        elif self.url_input.hasFocus():
             self.url_input.paste()
 
     def _paste_from_clipboard(self) -> None:
@@ -835,6 +1422,7 @@ class GrootDownloaderWindow(QMainWindow):
     def _paste_and_download(self) -> None:
         txt = (QApplication.clipboard().text() or "").strip()
         if txt:
+            self._finish_onboarding()
             self.url_input.setText(txt)
             self.enqueue_download()
 
@@ -869,33 +1457,42 @@ class GrootDownloaderWindow(QMainWindow):
         elif md.hasText():
             txt = md.text()
         if txt.strip():
+            self._finish_onboarding()
             self.url_input.setText(txt.strip())
             self.enqueue_download()
 
     def closeEvent(self, event) -> None:
-        event.ignore()
-        self.hide()
-        self.tray.showMessage(
-            "Groot Downloader",
-            "Приложение свёрнуто в трей",
-            QSystemTrayIcon.MessageIcon.Information,
-            1800,
-        )
+        if self.settings.get("minimize_to_tray", True):
+            event.ignore()
+            self.hide()
+            self.tray.showMessage(
+                "Groot Downloader",
+                "Приложение свёрнуто в трей",
+                QSystemTrayIcon.MessageIcon.Information,
+                1800,
+            )
+        else:
+            QApplication.quit()
 
     def choose_dir(self) -> None:
         chosen = QFileDialog.getExistingDirectory(self, "Папка для сохранений", self.out_dir)
         if chosen:
             self.out_dir = chosen
-            self.dir_btn.setText(Path(self.out_dir).name or self.out_dir)
+            self.settings["out_dir"] = chosen
+            save_settings(self.settings)
+            short_name = Path(self.out_dir).name or self.out_dir
+            self.dir_btn.setText(short_name)
             self.dir_btn.setToolTip(f"Папка сохранения: {self.out_dir}")
+            self.welcome_dir_sub.setText(self.out_dir)
 
     def enqueue_download(self) -> None:
         target = self.url_input.text().strip()
         if not target:
             return
-        mode = self.mode_combo.currentData()
-        badge = "MP4" if self.seg_toggle.current_index() == 0 else "MP3"
-        card = DownloadTaskCard(target, badge, self.out_dir)
+        mode = self.mode_select.current_data()
+        badge = self.mode_select.current_tag() or ("MP4" if self.seg_toggle.current_index() == 0 else "MP3")
+        accent = self._theme()["accent"]
+        card = DownloadTaskCard(target, badge, self.out_dir, accent=accent)
         self.cards.insert(0, card)
         self.queue_layout.insertWidget(0, card)
         self.center_stack.setCurrentIndex(1)
@@ -910,7 +1507,8 @@ class GrootDownloaderWindow(QMainWindow):
         if not self.queue:
             return
         target, mode, card = self.queue.popleft()
-        self.worker = DownloadWorker(target, mode, self.out_dir)
+        embed_meta = bool(self.settings.get("embed_metadata", True))
+        self.worker = DownloadWorker(target, mode, self.out_dir, embed_meta=embed_meta)
         self.worker.log_signal.connect(self.log_box.append)
         self.worker.title_signal.connect(card.set_title)
         self.worker.progress_signal.connect(card.set_progress)
