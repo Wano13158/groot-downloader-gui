@@ -99,13 +99,13 @@ class DownloadWorker(QThread):
                     self.log_signal.emit(line)
             rc = proc.wait()
             if rc == 0:
-                self.done_signal.emit(True, "✅ Готово! Файл сохранён в " + self.out_dir)
+                self.done_signal.emit(True, "Готово. Файл сохранён в " + self.out_dir)
             else:
-                self.done_signal.emit(False, f"❌ Ошибка yt-dlp (код {rc})")
+                self.done_signal.emit(False, f"Ошибка yt-dlp (код {rc})")
         except FileNotFoundError:
-            self.done_signal.emit(False, "❌ Не найден yt-dlp. Установите: pip install yt-dlp")
+            self.done_signal.emit(False, "Не найден yt-dlp. Установите: pip install yt-dlp")
         except Exception as e:
-            self.done_signal.emit(False, f"❌ Ошибка: {e}")
+            self.done_signal.emit(False, f"Ошибка: {e}")
 
 
 class GrootDownloaderWindow(QMainWindow):
@@ -123,59 +123,133 @@ class GrootDownloaderWindow(QMainWindow):
 
     def _init_ui(self) -> None:
         self.setStyleSheet("""
-            QMainWindow, QWidget { background-color: #0e1621; color: #f5f5f5; font-family: Segoe UI, sans-serif; }
-            QLineEdit, QComboBox, QTextEdit {
-                background-color: #17212b; border: 1px solid #242f3d; border-radius: 8px;
-                padding: 8px; color: #f5f5f5; font-size: 13px;
+            QMainWindow, QWidget {
+                background-color: #111317;
+                color: #F3F4F6;
+                font-family: "Inter", "Segoe UI", system-ui, sans-serif;
             }
-            QPushButton {
-                background-color: #2b5278; border: none; border-radius: 8px;
-                padding: 9px 16px; color: #ffffff; font-weight: 600; font-size: 13px;
+            QLineEdit, QComboBox {
+                background-color: #191C22;
+                border: 1px solid #2A2F3A;
+                border-radius: 8px;
+                padding: 8px 12px;
+                color: #F3F4F6;
+                font-size: 13px;
             }
-            QPushButton:hover { background-color: #366696; }
-            QPushButton:disabled { background-color: #1f2c3a; color: #7f91a4; }
+            QLineEdit:focus, QComboBox:focus {
+                border: 1px solid #3B82F6;
+            }
+            QComboBox QAbstractItemView {
+                background-color: #191C22;
+                border: 1px solid #2A2F3A;
+                selection-background-color: #22262E;
+                color: #F3F4F6;
+                padding: 4px;
+            }
+            QTextEdit {
+                background-color: #191C22;
+                border: none;
+                border-radius: 8px;
+                padding: 12px;
+                color: #9CA3AF;
+                font-family: "JetBrains Mono", "Consolas", monospace;
+                font-size: 12px;
+            }
+            QPushButton#primaryBtn {
+                background-color: #3B82F6;
+                border: none;
+                border-radius: 8px;
+                padding: 8px 20px;
+                color: #FFFFFF;
+                font-weight: 600;
+                font-size: 13px;
+            }
+            QPushButton#primaryBtn:hover { background-color: #2563EB; }
+            QPushButton#primaryBtn:pressed { background-color: #1D4ED8; }
+            QPushButton#primaryBtn:disabled {
+                background-color: #22262E;
+                color: #6B7280;
+            }
+            QPushButton#secondaryBtn {
+                background-color: #22262E;
+                border: 1px solid #2A2F3A;
+                border-radius: 8px;
+                padding: 8px 12px;
+                color: #F3F4F6;
+                font-weight: 500;
+                font-size: 12px;
+            }
+            QPushButton#secondaryBtn:hover { background-color: #2A2F3A; }
+            QPushButton#secondaryBtn:pressed { background-color: #191C22; }
+            QPushButton#secondaryBtn:disabled {
+                background-color: #191C22;
+                color: #6B7280;
+            }
             QProgressBar {
-                background-color: #17212b; border-radius: 6px; text-align: center; height: 14px;
+                background-color: #191C22;
+                border: none;
+                border-radius: 4px;
+                text-align: center;
+                height: 8px;
+                color: transparent;
             }
-            QProgressBar::chunk { background-color: #4caf50; border-radius: 6px; }
+            QProgressBar::chunk {
+                background-color: #3B82F6;
+                border-radius: 4px;
+            }
         """)
 
         central = QWidget()
         layout = QVBoxLayout(central)
-        layout.setSpacing(10)
-        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(16)
+        layout.setContentsMargins(24, 24, 24, 24)
 
-        title = QLabel("🌳 Groot Downloader (Windows & Linux)")
-        title.setStyleSheet("font-size: 16px; font-weight: 700;")
-        layout.addWidget(title)
+        header = QVBoxLayout()
+        header.setSpacing(4)
+        title = QLabel("Groot Downloader")
+        title.setStyleSheet("font-size: 18px; font-weight: 700; color: #F3F4F6;")
+        subtitle = QLabel("Загрузка видео, аудио и музыки (Windows & Linux)")
+        subtitle.setStyleSheet("font-size: 12px; color: #9CA3AF;")
+        header.addWidget(title)
+        header.addWidget(subtitle)
+        layout.addLayout(header)
+
+        controls = QVBoxLayout()
+        controls.setSpacing(8)
 
         self.url_input = QLineEdit()
-        self.url_input.setPlaceholderText("Вставь ссылку (YouTube, TikTok, IG...) или название трека...")
-        layout.addWidget(self.url_input)
+        self.url_input.setPlaceholderText("Вставьте ссылку (YouTube, TikTok, Instagram...) или название трека")
+        controls.addWidget(self.url_input)
 
         row = QHBoxLayout()
+        row.setSpacing(8)
         self.mode_combo = QComboBox()
-        self.mode_combo.addItem("🎬 Видео (Best MP4)", "best")
-        self.mode_combo.addItem("📱 Видео (720p MP4)", "720")
-        self.mode_combo.addItem("🎵 Аудио (MP3)", "mp3")
-        self.mode_combo.addItem("🔍 Поиск музыки (YouTube MP3)", "yt_music")
-        self.mode_combo.addItem("☁️ Поиск музыки (SoundCloud MP3)", "sc_music")
+        self.mode_combo.addItem("Видео — Best (MP4)", "best")
+        self.mode_combo.addItem("Видео — 720p (MP4)", "720")
+        self.mode_combo.addItem("Аудио — MP3", "mp3")
+        self.mode_combo.addItem("Поиск музыки — YouTube (MP3)", "yt_music")
+        self.mode_combo.addItem("Поиск музыки — SoundCloud (MP3)", "sc_music")
         row.addWidget(self.mode_combo, 1)
 
-        self.dl_btn = QPushButton("⬇️ Скачать")
+        self.dl_btn = QPushButton("Скачать")
+        self.dl_btn.setObjectName("primaryBtn")
         self.dl_btn.clicked.connect(self.start_download)
         row.addWidget(self.dl_btn)
-        layout.addLayout(row)
+        controls.addLayout(row)
 
         dir_row = QHBoxLayout()
-        self.dir_label = QLabel(f"📁 {self.out_dir}")
-        self.dir_label.setStyleSheet("color: #7f91a4; font-size: 12px;")
+        dir_row.setSpacing(8)
+        self.dir_label = QLabel(f"Папка: {self.out_dir}")
+        self.dir_label.setStyleSheet("color: #9CA3AF; font-size: 12px;")
         dir_row.addWidget(self.dir_label, 1)
 
-        dir_btn = QPushButton("Папка...")
+        dir_btn = QPushButton("Изменить папку")
+        dir_btn.setObjectName("secondaryBtn")
         dir_btn.clicked.connect(self.choose_dir)
         dir_row.addWidget(dir_btn)
-        layout.addLayout(dir_row)
+        controls.addLayout(dir_row)
+
+        layout.addLayout(controls)
 
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
@@ -184,6 +258,7 @@ class GrootDownloaderWindow(QMainWindow):
 
         self.log_box = QTextEdit()
         self.log_box.setReadOnly(True)
+        self.log_box.setPlaceholderText("Журнал загрузки...")
         layout.addWidget(self.log_box, 1)
 
         self.setCentralWidget(central)
@@ -230,12 +305,12 @@ class GrootDownloaderWindow(QMainWindow):
         chosen = QFileDialog.getExistingDirectory(self, "Папка для сохранений", self.out_dir)
         if chosen:
             self.out_dir = chosen
-            self.dir_label.setText(f"📁 {self.out_dir}")
+            self.dir_label.setText(f"Папка: {self.out_dir}")
 
     def start_download(self) -> None:
         target = self.url_input.text().strip()
         if not target:
-            self.log_box.append("⚠️ Введите ссылку или название трека.")
+            self.log_box.append("Введите ссылку или название трека.")
             return
         self.dl_btn.setEnabled(False)
         self.progress.setRange(0, 0)
