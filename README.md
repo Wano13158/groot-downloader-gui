@@ -1,24 +1,26 @@
 # 🌳 Groot Downloader GUI (Windows & Linux)
 
-Десктопное приложение с иконкой в системном трее (статус-баре) для скачивания видео, аудио и поиска музыки (YouTube / SoundCloud) через графический интерфейс.
+> **[🇺🇦 Українська версія (Ukrainian)](README.uk.md)** · **[Русская версия (Russian)](README.ru.md)**
 
-> Отдельный проект от Telegram-бота [`tg-media-downloader`](https://github.com/Wano13158/tg-media-downloader).
+Desktop application with a system tray (status bar) icon for downloading videos, audio, and searching music (YouTube / SoundCloud) via a graphical interface.
 
-## ✨ Возможности
-- Работает на **Windows** и **Linux** (сворачивается в системный трей / статус-бар при закрытии окна).
-- Скачивание видео (`Best MP4`, `720p MP4`) и аудио (`MP3` с обложкой и метаданными).
-- Поиск и скачивание музыки по названию с **YouTube** и **SoundCloud**.
-- Выбор папки сохранения и живой лог загрузки.
+> Separate project from the Telegram bot [`tg-media-downloader`](https://github.com/Wano13158/tg-media-downloader).
 
-## 🚀 Запуск из исходников
+## ✨ Features
+- Runs on **Windows** and **Linux** (minimizes to the system tray / status bar when closing the window).
+- Downloads video (`Best MP4`, `720p MP4`) and audio (`MP3` with embedded cover art and metadata).
+- Searches and downloads music by title from **YouTube** and **SoundCloud**.
+- Custom download folder selection and live download log.
+
+## 🚀 Run from source
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/python3 app.py
 ```
-*(Для работы нужен `ffmpeg` в PATH.)*
+*(Requires `ffmpeg` in PATH.)*
 
-## 📦 Сборка `.exe` (Windows) и бинарника (Linux)
-- **Windows:** запусти `build_windows.bat` → `dist\GrootDownloader.exe`
-- **Linux:** запусти `bash build_linux.sh` → `dist/groot-downloader`
-- Либо скачай готовые артефакты из вкладки **Actions** на GitHub.
+## 📦 Build `.exe` (Windows) & Linux binary
+- **Windows:** run `build_windows.bat` → `dist\GrootDownloader.exe`
+- **Linux:** run `bash build_linux.sh` → `dist/groot-downloader`
+- Or download prebuilt binaries from **Releases** / **Actions** on GitHub.
