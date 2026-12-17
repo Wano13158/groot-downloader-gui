@@ -6,7 +6,10 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
+import tempfile
+import urllib.request
 from pathlib import Path
 
 import yt_dlp
@@ -16,11 +19,13 @@ from PyQt6.QtCore import (
     QEasingCurve,
     QPoint,
     QPointF,
+    QProcess,
     QPropertyAnimation,
     QRectF,
     QSize,
     Qt,
     QThread,
+    QTimer,
     QUrl,
     QVariantAnimation,
     pyqtSignal,
@@ -57,6 +62,10 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+APP_VERSION = "1.10.0"
+GITHUB_REPO = "Wano13158/groot-downloader-gui"
+RELEASES_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 
 PROGRESS_RE = re.compile(r"\[download\]\s+(\d+(?:\.\d+)?)%")
 DEST_RE = re.compile(r"\[(?:download|ExtractAudio|Merger)\]\s+(?:Destination:|Merging formats into)\s+(.+)$")
@@ -129,6 +138,18 @@ I18N = {
         "cookies_title": "YouTube Premium через браузер",
         "cookies_sub": "Доступ к 256k аудио, 1080p Premium и закрытым видео",
         "cookies_off": "Выключено",
+        "upd_title": "Обновления (v{ver})",
+        "upd_sub_idle": "Проверка новых релизов на GitHub",
+        "upd_sub_avail": "Доступна новая версия {tag}",
+        "upd_sub_latest": "Установлена актуальная версия ({tag})",
+        "upd_sub_dl": "Загрузка обновления: {pct}%",
+        "upd_sub_err": "Не удалось проверить обновления",
+        "upd_check": "Проверить",
+        "upd_checking": "Проверка...",
+        "upd_install": "Обновить до {tag}",
+        "upd_installing": "Установка...",
+        "upd_pill": "Обновить {tag}",
+        "upd_source_hint": "Открыта страница релиза",
         "theme_indigo": "Индиго",
         "theme_emerald": "Изумруд",
         "theme_amber": "Янтарь",
@@ -191,6 +212,18 @@ I18N = {
         "cookies_title": "YouTube Premium через браузер",
         "cookies_sub": "Доступ до 256k аудіо, 1080p Premium і приватних відео",
         "cookies_off": "Вимкнено",
+        "upd_title": "Оновлення (v{ver})",
+        "upd_sub_idle": "Перевірка нових релізів на GitHub",
+        "upd_sub_avail": "Доступна нова версія {tag}",
+        "upd_sub_latest": "Встановлено актуальну версію ({tag})",
+        "upd_sub_dl": "Завантаження оновлення: {pct}%",
+        "upd_sub_err": "Не вдалося перевірити оновлення",
+        "upd_check": "Перевірити",
+        "upd_checking": "Перевірка...",
+        "upd_install": "Оновити до {tag}",
+        "upd_installing": "Встановлення...",
+        "upd_pill": "Оновити {tag}",
+        "upd_source_hint": "Відкрито сторінку релізу",
         "theme_indigo": "Індиго",
         "theme_emerald": "Смарагд",
         "theme_amber": "Бурштин",
@@ -253,6 +286,18 @@ I18N = {
         "cookies_title": "YouTube Premium via browser",
         "cookies_sub": "Unlocks 256k audio, 1080p Premium, and restricted videos",
         "cookies_off": "Disabled",
+        "upd_title": "Updates (v{ver})",
+        "upd_sub_idle": "Check for new releases on GitHub",
+        "upd_sub_avail": "New version available: {tag}",
+        "upd_sub_latest": "Up to date ({tag})",
+        "upd_sub_dl": "Downloading update: {pct}%",
+        "upd_sub_err": "Failed to check updates",
+        "upd_check": "Check",
+        "upd_checking": "Checking...",
+        "upd_install": "Update to {tag}",
+        "upd_installing": "Installing...",
+        "upd_pill": "Update {tag}",
+        "upd_source_hint": "Opened release page",
         "theme_indigo": "Indigo",
         "theme_emerald": "Emerald",
         "theme_amber": "Amber",
@@ -400,10 +445,16 @@ ICONS_SVG = {
         '<line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/>'
         '<line x1="18" y1="16" x2="22" y2="16"/></svg>'
     ),
-    "arrow-right": (
+        "arrow-right": (
         '<svg viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="1.9" '
         'stroke-linecap="round" stroke-linejoin="round">'
         '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>'
+    ),
+    "refresh": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="1.75" '
+        'stroke-linecap="round" stroke-linejoin="round">'
+        '<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/>'
+        '<path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg>'
     ),
 }
 
@@ -1058,6 +1109,97 @@ class SearchWorker(QThread):
         self.results_ready.emit(self.query, all_items)
 
 
+def parse_semver(tag: str) -> tuple[int, ...]:
+    nums = [int(x) for x in re.findall(r"\d+", str(tag or ""))]
+    return tuple(nums) if nums else (0,)
+
+
+class UpdateCheckWorker(QThread):
+    """Checks GitHub Releases API for a newer release and picks OS-specific asset."""
+
+    result_signal = pyqtSignal(bool, str, str, str)  # has_update, tag, download_url, err
+
+    def run(self) -> None:
+        try:
+            req = urllib.request.Request(
+                RELEASES_API_URL,
+                headers={"User-Agent": f"GrootDownloader/{APP_VERSION}", "Accept": "application/vnd.github+json"},
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except Exception as e:
+            self.result_signal.emit(False, "", "", str(e))
+            return
+
+        tag = (data.get("tag_name") or "").strip()
+        if not tag:
+            self.result_signal.emit(False, "", "", "No release tag")
+            return
+
+        has_new = parse_semver(tag) > parse_semver(APP_VERSION)
+        assets = data.get("assets") or []
+        dl_url = data.get("html_url") or f"https://github.com/{GITHUB_REPO}/releases"
+
+        if sys.platform == "win32":
+            for a in assets:
+                name = (a.get("name") or "").lower()
+                if "setup" in name and name.endswith(".exe"):
+                    dl_url = a.get("browser_download_url") or dl_url
+                    break
+            else:
+                for a in assets:
+                    name = (a.get("name") or "").lower()
+                    if name.endswith(".exe"):
+                        dl_url = a.get("browser_download_url") or dl_url
+                        break
+        else:
+            for a in assets:
+                name = (a.get("name") or "")
+                if name.startswith("groot-downloader") and not name.endswith((".tar.gz", ".zip", ".exe", ".spec")):
+                    dl_url = a.get("browser_download_url") or dl_url
+                    break
+
+        self.result_signal.emit(has_new, tag, dl_url, "")
+
+
+class UpdateApplyWorker(QThread):
+    """Downloads release asset from GitHub and applies self-update."""
+
+    progress_signal = pyqtSignal(int)
+    done_signal = pyqtSignal(bool, str)  # ok, local_path_or_err
+
+    def __init__(self, url: str, tag: str):
+        super().__init__()
+        self.url = url
+        self.tag = tag
+
+    def run(self) -> None:
+        if not self.url or "/releases/download/" not in self.url:
+            self.done_signal.emit(False, "NO_ASSET")
+            return
+        try:
+            req = urllib.request.Request(self.url, headers={"User-Agent": f"GrootDownloader/{APP_VERSION}"})
+            filename = Path(self.url).name or "groot-update"
+            tmp_dir = tempfile.mkdtemp(prefix="groot_upd_")
+            dest = os.path.join(tmp_dir, filename)
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                total = int(resp.headers.get("Content-Length") or 0)
+                read_bytes = 0
+                with open(dest, "wb") as f:
+                    while True:
+                        chunk = resp.read(65536)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        read_bytes += len(chunk)
+                        if total > 0:
+                            self.progress_signal.emit(min(99, int(read_bytes * 100 / total)))
+            self.progress_signal.emit(100)
+            self.done_signal.emit(True, dest)
+        except Exception as e:
+            self.done_signal.emit(False, str(e))
+
+
 class DownloadWorker(QThread):
     log_signal = pyqtSignal(str)
     title_signal = pyqtSignal(str)
@@ -1349,7 +1491,7 @@ class GrootDownloaderWindow(QMainWindow):
         super().__init__()
         self.settings = load_settings()
         self.setWindowTitle("Groot Downloader")
-        self.resize(780, 600)
+        self.resize(780, 660)
         self.setMinimumSize(660, 520)
         self.setAcceptDrops(True)
 
@@ -1363,6 +1505,10 @@ class GrootDownloaderWindow(QMainWindow):
         self.source_filter: str = "Все"
         self.filter_btns: dict[str, QPushButton] = {}
         self.theme_swatches: dict[str, QPushButton] = {}
+        self.upd_check_worker: UpdateCheckWorker | None = None
+        self.upd_apply_worker: UpdateApplyWorker | None = None
+        self.latest_update_tag: str = ""
+        self.latest_update_url: str = ""
 
         self._init_ui()
         self._init_tray()
@@ -1372,6 +1518,7 @@ class GrootDownloaderWindow(QMainWindow):
 
         start_page = 0 if not self.settings.get("onboarded") else 1
         self.root_stack.setCurrentIndex(start_page)
+        QTimer.singleShot(1500, lambda: self.check_for_updates(silent=True))
 
     def _tr(self, key: str, **kw) -> str:
         lang = self.settings.get("lang", "ru")
@@ -1545,9 +1692,36 @@ class GrootDownloaderWindow(QMainWindow):
         self.sw_meta.toggled.connect(self._on_meta_pref_changed)
         row_mt.addWidget(self.sw_meta)
         pl.addLayout(row_mt)
+        pl.addWidget(self._make_divider())
 
-        wl.addWidget(pref_card)
-        wl.addStretch(1)
+        # Updates row
+        row_upd = QHBoxLayout()
+        row_upd.setSpacing(12)
+        upd_lbl = QVBoxLayout()
+        upd_lbl.setSpacing(2)
+        self.upd_t = QLabel()
+        self.upd_t.setStyleSheet("font-size: 13px; font-weight: 600; color: #F2F3F5;")
+        self.upd_s = QLabel()
+        self.upd_s.setStyleSheet("font-size: 12px; color: #8F95A3;")
+        upd_lbl.addWidget(self.upd_t)
+        upd_lbl.addWidget(self.upd_s)
+        row_upd.addLayout(upd_lbl, 1)
+
+        self.upd_btn = QPushButton()
+        self.upd_btn.setObjectName("pillBtn")
+        self.upd_btn.setFixedHeight(32)
+        self.upd_btn.setIcon(render_svg_icon("refresh", "#8F95A3", 13))
+        self.upd_btn.setIconSize(QSize(13, 13))
+        self.upd_btn.clicked.connect(self._on_update_btn_clicked)
+        row_upd.addWidget(self.upd_btn)
+        pl.addLayout(row_upd)
+
+        pref_scroll = QScrollArea()
+        pref_scroll.setWidgetResizable(True)
+        pref_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        pref_scroll.viewport().setObjectName("queueViewport")
+        pref_scroll.setWidget(pref_card)
+        wl.addWidget(pref_scroll, 1)
 
         w_cta_row = QHBoxLayout()
         w_cta_row.addStretch(1)
@@ -1750,7 +1924,20 @@ class GrootDownloaderWindow(QMainWindow):
         self.tray_hint_lbl = QLabel("Сворачивается в системный трей")
         self.tray_hint_lbl.setStyleSheet("font-size: 12px; color: #5A606E;")
         footer.addWidget(self.tray_hint_lbl)
+
+        self.ver_lbl = QLabel(f"v{APP_VERSION}")
+        self.ver_lbl.setStyleSheet("font-size: 11px; color: #5A606E;")
+        footer.addWidget(self.ver_lbl)
         footer.addStretch(1)
+
+        self.footer_upd_btn = QPushButton()
+        self.footer_upd_btn.setObjectName("pillBtn")
+        self.footer_upd_btn.setFixedHeight(26)
+        self.footer_upd_btn.setIcon(render_svg_icon("refresh", "#F2F3F5", 12))
+        self.footer_upd_btn.setIconSize(QSize(12, 12))
+        self.footer_upd_btn.setVisible(False)
+        self.footer_upd_btn.clicked.connect(self._apply_update)
+        footer.addWidget(self.footer_upd_btn)
 
         self.prefs_btn = QPushButton("Настройки")
         self.prefs_btn.setObjectName("ghostBtn")
@@ -2008,6 +2195,14 @@ class GrootDownloaderWindow(QMainWindow):
         self.w_dir_btn.setText(self._tr("choose"))
         self.tr_t.setText(self._tr("tray_pref"))
         self.mt_t.setText(self._tr("meta_pref"))
+        self.upd_t.setText(self._tr("upd_title", ver=APP_VERSION))
+        if self.latest_update_tag:
+            self.upd_s.setText(self._tr("upd_sub_avail", tag=self.latest_update_tag))
+            self.upd_btn.setText(self._tr("upd_install", tag=self.latest_update_tag))
+            self.footer_upd_btn.setText(self._tr("upd_pill", tag=self.latest_update_tag))
+        else:
+            self.upd_s.setText(self._tr("upd_sub_idle"))
+            self.upd_btn.setText(self._tr("upd_check"))
         self.start_btn.setText(self._tr("start_btn"))
 
         for key, sw in self.theme_swatches.items():
@@ -2076,6 +2271,115 @@ class GrootDownloaderWindow(QMainWindow):
     def _on_browser_cookies_changed(self, browser_key: str) -> None:
         self.settings["browser_cookies"] = browser_key or "none"
         save_settings(self.settings)
+
+    def check_for_updates(self, silent: bool = False) -> None:
+        if self.upd_check_worker and self.upd_check_worker.isRunning():
+            return
+        if self.upd_apply_worker and self.upd_apply_worker.isRunning():
+            return
+        if not silent:
+            self.upd_btn.setEnabled(False)
+            self.upd_btn.setText(self._tr("upd_checking"))
+            self.upd_s.setText(self._tr("upd_sub_idle"))
+        self.upd_check_worker = UpdateCheckWorker()
+        self.upd_check_worker.result_signal.connect(
+            lambda has_new, tag, url, err, s=silent: self._on_update_checked(has_new, tag, url, err, s)
+        )
+        self.upd_check_worker.start()
+
+    def _on_update_checked(self, has_new: bool, tag: str, dl_url: str, err: str, silent: bool) -> None:
+        self.upd_btn.setEnabled(True)
+        if err:
+            if not silent:
+                self.upd_s.setText(self._tr("upd_sub_err"))
+                self.upd_btn.setText(self._tr("upd_check"))
+            return
+        if has_new:
+            self.latest_update_tag = tag
+            self.latest_update_url = dl_url
+            accent = self._theme()["accent"]
+            self.upd_s.setText(self._tr("upd_sub_avail", tag=tag))
+            self.upd_s.setStyleSheet(f"font-size: 12px; color: {accent}; font-weight: 500;")
+            self.upd_btn.setText(self._tr("upd_install", tag=tag))
+            self.footer_upd_btn.setText(self._tr("upd_pill", tag=tag))
+            self.footer_upd_btn.setVisible(True)
+        else:
+            self.latest_update_tag = ""
+            self.latest_update_url = ""
+            self.footer_upd_btn.setVisible(False)
+            if not silent:
+                self.upd_s.setText(self._tr("upd_sub_latest", tag=tag or f"v{APP_VERSION}"))
+                self.upd_s.setStyleSheet("font-size: 12px; color: #8F95A3;")
+                self.upd_btn.setText(self._tr("upd_check"))
+
+    def _on_update_btn_clicked(self) -> None:
+        if self.latest_update_tag and self.latest_update_url:
+            self._apply_update()
+        else:
+            self.check_for_updates(silent=False)
+
+    def _apply_update(self) -> None:
+        if not self.latest_update_url:
+            return
+        if not getattr(sys, "frozen", False):
+            QDesktopServices.openUrl(QUrl(f"https://github.com/{GITHUB_REPO}/releases/latest"))
+            self.upd_s.setText(self._tr("upd_source_hint"))
+            return
+        if self.upd_apply_worker and self.upd_apply_worker.isRunning():
+            return
+        self.upd_btn.setEnabled(False)
+        self.footer_upd_btn.setEnabled(False)
+        self.upd_btn.setText(self._tr("upd_installing"))
+        self.footer_upd_btn.setText(self._tr("upd_installing"))
+        self.upd_apply_worker = UpdateApplyWorker(self.latest_update_url, self.latest_update_tag)
+        self.upd_apply_worker.progress_signal.connect(self._on_update_progress)
+        self.upd_apply_worker.done_signal.connect(self._on_update_downloaded)
+        self.upd_apply_worker.start()
+
+    def _on_update_progress(self, pct: int) -> None:
+        self.upd_s.setText(self._tr("upd_sub_dl", pct=pct))
+        self.footer_upd_btn.setText(f"{pct}%")
+
+    def _on_update_downloaded(self, ok: bool, path_or_err: str) -> None:
+        if not ok:
+            self.upd_btn.setEnabled(True)
+            self.footer_upd_btn.setEnabled(True)
+            if path_or_err == "NO_ASSET":
+                QDesktopServices.openUrl(QUrl(f"https://github.com/{GITHUB_REPO}/releases/latest"))
+                self.upd_s.setText(self._tr("upd_source_hint"))
+            else:
+                self.upd_s.setText(self._tr("upd_sub_err"))
+                self.log_box.append(f"ERR update: {path_or_err}")
+            self.upd_btn.setText(self._tr("upd_check"))
+            return
+
+        new_file = path_or_err
+        exe = sys.executable
+        try:
+            if sys.platform == "win32":
+                if Path(new_file).name.lower().startswith("grootdownloader-setup"):
+                    subprocess.Popen([new_file, "/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"])
+                else:
+                    cmd_path = os.path.join(tempfile.gettempdir(), "groot_updater.cmd")
+                    with open(cmd_path, "w", encoding="utf-8") as cf:
+                        cf.write(
+                            f"@echo off\n"
+                            f"timeout /t 2 /nobreak >nul\n"
+                            f'move /y "{new_file}" "{exe}"\n'
+                            f'start "" "{exe}"\n'
+                        )
+                    subprocess.Popen(["cmd", "/c", cmd_path], creationflags=0x08000000)
+                QApplication.quit()
+            else:
+                os.chmod(new_file, 0o755)
+                os.replace(new_file, exe)
+                QProcess.startDetached(exe, [])
+                QApplication.quit()
+        except Exception as e:
+            self.upd_btn.setEnabled(True)
+            self.footer_upd_btn.setEnabled(True)
+            self.upd_s.setText(self._tr("upd_sub_err"))
+            self.log_box.append(f"ERR apply update: {e}")
 
     def _on_default_quality_changed(self, q_val: str) -> None:
         self.settings["default_quality"] = q_val
