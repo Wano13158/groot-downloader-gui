@@ -234,21 +234,59 @@ class GrootDownloaderWindow(QMainWindow):
             QLineEdit:focus { border: 1px solid #3B82F6; }
             QComboBox {
                 background-color: #22262E;
-                border: none;
+                border: 1px solid #2A2F3A;
                 border-radius: 8px;
-                padding: 6px 12px;
+                padding: 6px 28px 6px 12px;
                 color: #F3F4F6;
                 font-size: 12px;
                 font-weight: 500;
             }
             QComboBox:hover { background-color: #2A2F3A; }
+            QComboBox::drop-down {
+                border: none;
+                width: 24px;
+            }
             QComboBox QAbstractItemView {
                 background-color: #191C22;
                 border: 1px solid #2A2F3A;
+                border-radius: 8px;
                 selection-background-color: #22262E;
                 color: #F3F4F6;
                 padding: 4px;
+                outline: none;
             }
+            QScrollBar:vertical {
+                background: transparent;
+                width: 8px;
+                margin: 0px;
+            }
+            QScrollBar::handle:vertical {
+                background: #2A2F3A;
+                border-radius: 4px;
+                min-height: 24px;
+            }
+            QScrollBar::handle:vertical:hover { background: #3B4252; }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
+            QToolTip {
+                background-color: #22262E;
+                color: #F3F4F6;
+                border: 1px solid #2A2F3A;
+                border-radius: 6px;
+                padding: 4px 8px;
+                font-size: 12px;
+            }
+            QMenu {
+                background-color: #191C22;
+                border: 1px solid #2A2F3A;
+                border-radius: 8px;
+                padding: 4px;
+                color: #F3F4F6;
+            }
+            QMenu::item {
+                padding: 6px 16px;
+                border-radius: 4px;
+            }
+            QMenu::item:selected { background-color: #22262E; }
             QPushButton#primaryBtn {
                 background-color: #3B82F6;
                 border: none;
